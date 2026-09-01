@@ -1,0 +1,846 @@
+{
+  "updatedAt": "2026-08-02T19:17:02.407Z",
+  "createdAt": "2026-08-02T19:17:02.407Z",
+  "id": "KjBj9Ae24ge25pjX",
+  "name": "DevOS - Daily Compaction",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 3,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "cmp_trigger",
+      "name": "Daily 03:00 Dhaka"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [
+        220,
+        0
+      ],
+      "id": "cmp_get_missions",
+      "name": "Get Missions Snapshot"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collapse all mission rows to a single flag: is any mission mid-flight? We\n// must NOT compact a project session while a mission is actively using it.\nconst rows = $input.all().map(i => i.json).filter(r => r && r.mission_id);\nconst ACTIVE = new Set(['Processing', 'Running', 'WaitingForOperator']);\nconst has_active_mission = rows.some(r => ACTIVE.has(String(r.status || '')));\nreturn [{ json: { has_active_mission, active_missions: rows.filter(r => ACTIVE.has(String(r.status||''))).map(r => r.mission_id) } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "cmp_collapse_missions",
+      "name": "Collapse Missions"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "DF1QWPB2c71PlVQs",
+          "mode": "list",
+          "cachedResultName": "project_sessions"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "active"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [
+        660,
+        0
+      ],
+      "id": "cmp_get_sessions",
+      "name": "Get Active Sessions"
+    },
+    {
+      "parameters": {
+        "jsCode": "/* DAILY_COMPACTION_V1 (DevOS v0.5 Task 3). One item per active project\n   session. Decide whether to /compact it now, applying every skip rule. */\nconst s = $json || {};\nconst now = Date.now();\nlet hasActive = false;\ntry { hasActive = $('Collapse Missions').first().json.has_active_mission === true; } catch (e) {}\nconst sid = String(s.session_id || '');\n// Dhaka (UTC+6) calendar day for the 'already compacted today' rule.\nconst dhakaDay = (ms) => { const d = new Date(ms + 6 * 3600000); return d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0') + '-' + String(d.getUTCDate()).padStart(2,'0'); };\nconst today = dhakaDay(now);\nconst lastUsedMs = Date.parse(s.last_used_at || '') || 0;\nconst compactedDay = s.compacted_at ? dhakaDay(Date.parse(s.compacted_at) || 0) : '';\nlet do_compact = true, skip_reason = '';\nif (!sid) { do_compact = false; skip_reason = 'no session id stored'; }\nelse if (hasActive) { do_compact = false; skip_reason = 'a mission is active - not compacting mid-mission'; }\nelse if (lastUsedMs && (now - lastUsedMs) > 24 * 3600000) { do_compact = false; skip_reason = 'session idle > 24h'; }\nelse if (compactedDay === today) { do_compact = false; skip_reason = 'already compacted today'; }\nconst project = String(s.project || 'DevelopmentOS');\nconst channel = String(s.channel || 'primary');\nreturn [{ json: {\n  do_compact, skip_reason,\n  _project: project, _channel: channel,\n  mission_id: 'COMPACT-' + project + '-' + channel + '-' + today,\n  resume_session_id: sid,\n  _now_iso: new Date(now).toISOString(),\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "cmp_plan",
+      "name": "Plan Per Session"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cmp-need-1",
+              "leftValue": "={{ $json.do_compact }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "cmp_needs_if",
+      "name": "Needs Compaction?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:7477/execute",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mission_id: $json.mission_id, type: 'claude_code', profile: 'claude-pro', cwd: '', prompt: '/compact', resume_session_id: $json.resume_session_id }) }}",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "position": [
+        1320,
+        -60
+      ],
+      "id": "cmp_call",
+      "name": "Compact via Host Agent",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4rKTLCnetXR2Pgbk",
+          "name": "Host Agent Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "DF1QWPB2c71PlVQs",
+          "mode": "list",
+          "cachedResultName": "project_sessions"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "project",
+              "condition": "eq",
+              "keyValue": "={{ $('Plan Per Session').item.json._project }}"
+            },
+            {
+              "keyName": "channel",
+              "condition": "eq",
+              "keyValue": "={{ $('Plan Per Session').item.json._channel }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "compacted_at": "={{ $('Plan Per Session').item.json._now_iso }}",
+            "session_id": "={{ ($json && $json.sessionId) ? $json.sessionId : $('Plan Per Session').item.json.resume_session_id }}",
+            "status": "active",
+            "updated_at": "={{ $('Plan Per Session').item.json._now_iso }}"
+          },
+          "schema": [
+            {
+              "id": "compacted_at",
+              "displayName": "compacted_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "session_id",
+              "displayName": "session_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [
+        1540,
+        -60
+      ],
+      "id": "cmp_record",
+      "name": "Record Compaction"
+    },
+    {
+      "parameters": {
+        "chatId": "1980231019",
+        "text": "={{ ($json && typeof $json.exitCode === 'number' && $json.exitCode === 0) ? ('\\uD83E\\uDDF9 Compacted ' + $('Plan Per Session').item.json._project + '/' + $('Plan Per Session').item.json._channel + ' Claude session.') : ('\\u26A0\\uFE0F Compaction attempt for ' + $('Plan Per Session').item.json._project + '/' + $('Plan Per Session').item.json._channel + ' did not confirm success (see host-agent logs).') }}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        -60
+      ],
+      "id": "cmp_notify",
+      "name": "Notify Compaction",
+      "credentials": {
+        "telegramApi": {
+          "id": "z3sPuhr2cXvsENuN",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "dc0c5cdc-5dbd-421c-81d4-d9a07234ab11"
+    }
+  ],
+  "connections": {
+    "Daily 03:00 Dhaka": {
+      "main": [
+        [
+          {
+            "node": "Get Missions Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Missions Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Collapse Missions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collapse Missions": {
+      "main": [
+        [
+          {
+            "node": "Get Active Sessions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Active Sessions": {
+      "main": [
+        [
+          {
+            "node": "Plan Per Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Per Session": {
+      "main": [
+        [
+          {
+            "node": "Needs Compaction?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Compaction?": {
+      "main": [
+        [
+          {
+            "node": "Compact via Host Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Compact via Host Agent": {
+      "main": [
+        [
+          {
+            "node": "Record Compaction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Compaction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Compaction": {
+      "main": [
+        [
+          {
+            "node": "Notify Compaction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "46XH9LVBikCVx8Pf",
+    "timezone": "Asia/Dhaka"
+  },
+  "staticData": {
+    "node:Daily 03:00 Dhaka": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "versionId": "389cfa1c-110d-4e4b-b627-da73a2e52603",
+  "activeVersionId": "389cfa1c-110d-4e4b-b627-da73a2e52603",
+  "versionCounter": 1,
+  "triggerCount": 1,
+  "sourceWorkflowId": null,
+  "shared": [
+    {
+      "updatedAt": "2026-08-02T19:17:02.434Z",
+      "createdAt": "2026-08-02T19:17:02.434Z",
+      "role": "workflow:owner",
+      "workflowId": "KjBj9Ae24ge25pjX",
+      "projectId": "5871NjOkq88dANw1",
+      "project": {
+        "updatedAt": "2026-07-15T06:15:12.314Z",
+        "createdAt": "2026-07-15T05:50:12.060Z",
+        "id": "5871NjOkq88dANw1",
+        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
+      }
+    }
+  ],
+  "tags": [],
+  "activeVersion": {
+    "updatedAt": "2026-08-02T19:17:02.448Z",
+    "createdAt": "2026-08-02T19:17:02.448Z",
+    "versionId": "389cfa1c-110d-4e4b-b627-da73a2e52603",
+    "workflowId": "KjBj9Ae24ge25pjX",
+    "nodes": [
+      {
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "days",
+                "daysInterval": 1,
+                "triggerAtHour": 3,
+                "triggerAtMinute": 0
+              }
+            ]
+          }
+        },
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          0,
+          0
+        ],
+        "id": "cmp_trigger",
+        "name": "Daily 03:00 Dhaka"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "2EOhTup2Imyr7hp3",
+            "mode": "list",
+            "cachedResultName": "missions"
+          },
+          "returnAll": true
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "position": [
+          220,
+          0
+        ],
+        "id": "cmp_get_missions",
+        "name": "Get Missions Snapshot"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Collapse all mission rows to a single flag: is any mission mid-flight? We\n// must NOT compact a project session while a mission is actively using it.\nconst rows = $input.all().map(i => i.json).filter(r => r && r.mission_id);\nconst ACTIVE = new Set(['Processing', 'Running', 'WaitingForOperator']);\nconst has_active_mission = rows.some(r => ACTIVE.has(String(r.status || '')));\nreturn [{ json: { has_active_mission, active_missions: rows.filter(r => ACTIVE.has(String(r.status||''))).map(r => r.mission_id) } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "id": "cmp_collapse_missions",
+        "name": "Collapse Missions"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "DF1QWPB2c71PlVQs",
+            "mode": "list",
+            "cachedResultName": "project_sessions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "status",
+                "condition": "eq",
+                "keyValue": "active"
+              }
+            ]
+          },
+          "returnAll": true
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "position": [
+          660,
+          0
+        ],
+        "id": "cmp_get_sessions",
+        "name": "Get Active Sessions"
+      },
+      {
+        "parameters": {
+          "jsCode": "/* DAILY_COMPACTION_V1 (DevOS v0.5 Task 3). One item per active project\n   session. Decide whether to /compact it now, applying every skip rule. */\nconst s = $json || {};\nconst now = Date.now();\nlet hasActive = false;\ntry { hasActive = $('Collapse Missions').first().json.has_active_mission === true; } catch (e) {}\nconst sid = String(s.session_id || '');\n// Dhaka (UTC+6) calendar day for the 'already compacted today' rule.\nconst dhakaDay = (ms) => { const d = new Date(ms + 6 * 3600000); return d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0') + '-' + String(d.getUTCDate()).padStart(2,'0'); };\nconst today = dhakaDay(now);\nconst lastUsedMs = Date.parse(s.last_used_at || '') || 0;\nconst compactedDay = s.compacted_at ? dhakaDay(Date.parse(s.compacted_at) || 0) : '';\nlet do_compact = true, skip_reason = '';\nif (!sid) { do_compact = false; skip_reason = 'no session id stored'; }\nelse if (hasActive) { do_compact = false; skip_reason = 'a mission is active - not compacting mid-mission'; }\nelse if (lastUsedMs && (now - lastUsedMs) > 24 * 3600000) { do_compact = false; skip_reason = 'session idle > 24h'; }\nelse if (compactedDay === today) { do_compact = false; skip_reason = 'already compacted today'; }\nconst project = String(s.project || 'DevelopmentOS');\nconst channel = String(s.channel || 'primary');\nreturn [{ json: {\n  do_compact, skip_reason,\n  _project: project, _channel: channel,\n  mission_id: 'COMPACT-' + project + '-' + channel + '-' + today,\n  resume_session_id: sid,\n  _now_iso: new Date(now).toISOString(),\n} }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          0
+        ],
+        "id": "cmp_plan",
+        "name": "Plan Per Session"
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 3
+            },
+            "conditions": [
+              {
+                "id": "cmp-need-1",
+                "leftValue": "={{ $json.do_compact }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "looseTypeValidation": false,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          1100,
+          0
+        ],
+        "id": "cmp_needs_if",
+        "name": "Needs Compaction?"
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "http://127.0.0.1:7477/execute",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ mission_id: $json.mission_id, type: 'claude_code', profile: 'claude-pro', cwd: '', prompt: '/compact', resume_session_id: $json.resume_session_id }) }}",
+          "options": {
+            "timeout": 600000
+          }
+        },
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "onError": "continueErrorOutput",
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 5000,
+        "position": [
+          1320,
+          -60
+        ],
+        "id": "cmp_call",
+        "name": "Compact via Host Agent",
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "4rKTLCnetXR2Pgbk",
+            "name": "Host Agent Token"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "DF1QWPB2c71PlVQs",
+            "mode": "list",
+            "cachedResultName": "project_sessions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "project",
+                "condition": "eq",
+                "keyValue": "={{ $('Plan Per Session').item.json._project }}"
+              },
+              {
+                "keyName": "channel",
+                "condition": "eq",
+                "keyValue": "={{ $('Plan Per Session').item.json._channel }}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "compacted_at": "={{ $('Plan Per Session').item.json._now_iso }}",
+              "session_id": "={{ ($json && $json.sessionId) ? $json.sessionId : $('Plan Per Session').item.json.resume_session_id }}",
+              "status": "active",
+              "updated_at": "={{ $('Plan Per Session').item.json._now_iso }}"
+            },
+            "schema": [
+              {
+                "id": "compacted_at",
+                "displayName": "compacted_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "session_id",
+                "displayName": "session_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "status",
+                "displayName": "status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "updated_at",
+                "displayName": "updated_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "position": [
+          1540,
+          -60
+        ],
+        "id": "cmp_record",
+        "name": "Record Compaction"
+      },
+      {
+        "parameters": {
+          "chatId": "1980231019",
+          "text": "={{ ($json && typeof $json.exitCode === 'number' && $json.exitCode === 0) ? ('\\uD83E\\uDDF9 Compacted ' + $('Plan Per Session').item.json._project + '/' + $('Plan Per Session').item.json._channel + ' Claude session.') : ('\\u26A0\\uFE0F Compaction attempt for ' + $('Plan Per Session').item.json._project + '/' + $('Plan Per Session').item.json._channel + ' did not confirm success (see host-agent logs).') }}",
+          "additionalFields": {
+            "parse_mode": "HTML"
+          }
+        },
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          1760,
+          -60
+        ],
+        "id": "cmp_notify",
+        "name": "Notify Compaction",
+        "credentials": {
+          "telegramApi": {
+            "id": "z3sPuhr2cXvsENuN",
+            "name": "Telegram account"
+          }
+        },
+        "webhookId": "dc0c5cdc-5dbd-421c-81d4-d9a07234ab11"
+      }
+    ],
+    "connections": {
+      "Daily 03:00 Dhaka": {
+        "main": [
+          [
+            {
+              "node": "Get Missions Snapshot",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Get Missions Snapshot": {
+        "main": [
+          [
+            {
+              "node": "Collapse Missions",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Collapse Missions": {
+        "main": [
+          [
+            {
+              "node": "Get Active Sessions",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Get Active Sessions": {
+        "main": [
+          [
+            {
+              "node": "Plan Per Session",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Plan Per Session": {
+        "main": [
+          [
+            {
+              "node": "Needs Compaction?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Needs Compaction?": {
+        "main": [
+          [
+            {
+              "node": "Compact via Host Agent",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "Compact via Host Agent": {
+        "main": [
+          [
+            {
+              "node": "Record Compaction",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Record Compaction",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Record Compaction": {
+        "main": [
+          [
+            {
+              "node": "Notify Compaction",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Rizvee Ahmed",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "workflowPublishHistory": [
+      {
+        "createdAt": "2026-08-02T19:17:02.759Z",
+        "id": 169,
+        "workflowId": "KjBj9Ae24ge25pjX",
+        "versionId": "389cfa1c-110d-4e4b-b627-da73a2e52603",
+        "event": "activated",
+        "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
+      }
+    ]
+  }
+}

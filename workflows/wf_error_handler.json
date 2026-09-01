@@ -1,10 +1,10 @@
 {
-  "updatedAt": "2026-07-15T05:52:14.943Z",
+  "updatedAt": "2026-07-15T06:24:45.000Z",
   "createdAt": "2026-07-15T05:52:14.943Z",
   "id": "46XH9LVBikCVx8Pf",
   "name": "DevOS - Error Handler",
   "description": null,
-  "active": false,
+  "active": true,
   "isArchived": false,
   "nodes": [
     {
@@ -47,10 +47,11 @@
       "name": "Send Failure Reply",
       "credentials": {
         "telegramApi": {
-          "id": "eCT5S1HJMjJYSOmv",
+          "id": "z3sPuhr2cXvsENuN",
           "name": "Telegram account"
         }
-      }
+      },
+      "webhookId": "2c2a44c5-a217-4a45-91ca-91809626c0f3"
     }
   ],
   "connections": {
@@ -84,12 +85,11 @@
   "meta": null,
   "nodeGroups": [],
   "pinData": null,
-  "versionId": "49142be3-4b7e-4cfb-967d-6244cda4162d",
-  "activeVersionId": null,
-  "versionCounter": 1,
+  "versionId": "f1b3da13-af6c-4668-a8b3-077cccfccf32",
+  "activeVersionId": "f1b3da13-af6c-4668-a8b3-077cccfccf32",
+  "versionCounter": 2,
   "triggerCount": 0,
   "sourceWorkflowId": null,
-  "tags": [],
   "shared": [
     {
       "updatedAt": "2026-07-15T05:52:14.953Z",
@@ -98,10 +98,10 @@
       "workflowId": "46XH9LVBikCVx8Pf",
       "projectId": "5871NjOkq88dANw1",
       "project": {
-        "updatedAt": "2026-07-15T05:53:36.686Z",
+        "updatedAt": "2026-07-15T06:15:12.314Z",
         "createdAt": "2026-07-15T05:50:12.060Z",
         "id": "5871NjOkq88dANw1",
-        "name": "Riasad DevOS <riasad.claudepro@gmail.com>",
+        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
         "type": "personal",
         "icon": null,
         "description": null,
@@ -110,8 +110,89 @@
       }
     }
   ],
-  "versionMetadata": {
+  "tags": [],
+  "activeVersion": {
+    "updatedAt": "2026-07-15T06:22:35.507Z",
+    "createdAt": "2026-07-15T06:22:35.507Z",
+    "versionId": "f1b3da13-af6c-4668-a8b3-077cccfccf32",
+    "workflowId": "46XH9LVBikCVx8Pf",
+    "nodes": [
+      {
+        "parameters": {},
+        "type": "n8n-nodes-base.errorTrigger",
+        "typeVersion": 1,
+        "position": [
+          0,
+          0
+        ],
+        "id": "e1000000-0000-0000-0000-000000000001",
+        "name": "Error Trigger"
+      },
+      {
+        "parameters": {
+          "jsCode": "const execId = $json.execution && $json.execution.id ? $json.execution.id : 'unknown';\nconst wfName = $json.workflow && $json.workflow.name ? $json.workflow.name : 'unknown';\nconst text = `Mission Failed\\n\\nWorkflow: ${wfName}\\nReference: exec-${execId}`;\nreturn [{ json: { text } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          0
+        ],
+        "id": "e1000000-0000-0000-0000-000000000002",
+        "name": "Build Failure Message"
+      },
+      {
+        "parameters": {
+          "chatId": "1980231019",
+          "text": "={{ $json.text }}",
+          "additionalFields": {}
+        },
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          440,
+          0
+        ],
+        "id": "e1000000-0000-0000-0000-000000000003",
+        "name": "Send Failure Reply",
+        "credentials": {
+          "telegramApi": {
+            "id": "z3sPuhr2cXvsENuN",
+            "name": "Telegram account"
+          }
+        },
+        "webhookId": "2c2a44c5-a217-4a45-91ca-91809626c0f3"
+      }
+    ],
+    "connections": {
+      "Error Trigger": {
+        "main": [
+          [
+            {
+              "node": "Build Failure Message",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Failure Message": {
+        "main": [
+          [
+            {
+              "node": "Send Failure Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Rizvee Ahmed",
     "name": null,
-    "description": null
+    "description": null,
+    "autosaved": false,
+    "workflowPublishHistory": []
   }
 }

@@ -1,4 +1,6 @@
 {
+  "updatedAt": "2026-07-16T14:09:17.577Z",
+  "createdAt": "2026-07-16T14:09:17.577Z",
   "id": "devos_setup_001",
   "name": "DevOS - Setup Utilities",
   "description": "One-off/idempotent setup tasks. Creating Data Tables requires a workflow (the n8n CLI cannot). Safe to re-run: every table create uses createIfNotExists, so it returns the existing table instead of throwing.",
@@ -9,7 +11,10 @@
       "parameters": {},
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
-      "position": [0, 0],
+      "position": [
+        0,
+        0
+      ],
       "id": "run_setup",
       "name": "Run Setup"
     },
@@ -36,7 +41,10 @@
       },
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
-      "position": [220, 0],
+      "position": [
+        220,
+        0
+      ],
       "id": "create_settings_table",
       "name": "Create settings table"
     },
@@ -46,7 +54,10 @@
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [440, 0],
+      "position": [
+        440,
+        0
+      ],
       "id": "report_setup",
       "name": "Report Setup Result"
     }
@@ -55,14 +66,22 @@
     "Run Setup": {
       "main": [
         [
-          { "node": "Create settings table", "type": "main", "index": 0 }
+          {
+            "node": "Create settings table",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
     "Create settings table": {
       "main": [
         [
-          { "node": "Report Setup Result", "type": "main", "index": 0 }
+          {
+            "node": "Report Setup Result",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     }
@@ -71,5 +90,34 @@
     "executionOrder": "v1"
   },
   "staticData": null,
-  "tags": []
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "versionId": "5b174041-6fef-4ffa-b44c-f89b8a318d09",
+  "activeVersionId": null,
+  "versionCounter": 1,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "shared": [
+    {
+      "updatedAt": "2026-07-16T14:09:17.593Z",
+      "createdAt": "2026-07-16T14:09:17.593Z",
+      "role": "workflow:owner",
+      "workflowId": "devos_setup_001",
+      "projectId": "5871NjOkq88dANw1",
+      "project": {
+        "updatedAt": "2026-07-15T06:15:12.314Z",
+        "createdAt": "2026-07-15T05:50:12.060Z",
+        "id": "5871NjOkq88dANw1",
+        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
+      }
+    }
+  ],
+  "tags": [],
+  "activeVersion": null
 }

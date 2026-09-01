@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-07-23T17:47:55.027Z",
+  "updatedAt": "2026-08-02T21:53:46.142Z",
   "createdAt": "2026-07-15T05:52:14.963Z",
   "id": "4X4WuF59NTK2rtqd",
   "name": "DevelopmentOS v2 - Final",
@@ -46,7 +46,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Get parsed details from the previous node\nlet incomingData;\ntry {\n  incomingData = $('Authentication & Basic Parser').item.json;\n} catch (e) {\n  // Fired by the Scheduling System, not a live Telegram message - see\n  // \"Build Synthetic Schedule Payload\", which produces the identical shape.\n  incomingData = $('Build Synthetic Schedule Payload').item.json;\n}\n\n// Generate a random 6-digit Mission ID number (e.g., M-482910)\nconst randomId = Math.floor(100000 + Math.random() * 900000);\nconst missionId = incomingData.pre_assigned_mission_id || `M-${randomId}`;\n\n// EXEC_PROFILE_ROUTING_V1. `ai:` is today's human-typed Telegram\n// convenience for requesting automatic execution-profile routing -\n// stripped from `arguments` here and recorded as its own column\n// (routing_mode), so the Queue Processor's routing layer never has to\n// parse text at execution time. A future AI Engine can request the same\n// behaviour directly by inserting a mission row with routing_mode='auto'\n// via the data table API - no text convention involved at all. Every\n// other prefix (git:/node:/claude:/codex:/ps:/bare) is completely\n// unaffected: routing_mode defaults to 'manual', the existing,\n// byte-identical resolution path in the Queue Processor.\nconst rawArgs = String(incomingData.input.arguments || \"\");\nlet routing_mode = \"manual\", finalArgs = rawArgs;\nif (/^\\s*ai:/i.test(rawArgs)) {\n  routing_mode = \"auto\";\n  finalArgs = rawArgs.replace(/^\\s*ai:/i, \"\").trim();\n}\n\n// Standardized Mission Object Structure\nconst mission = {\n  mission_id: missionId,\n  command: incomingData.input.command,\n  arguments: finalArgs,\n  project: \"DevelopmentOS\",\n  priority: [\"/build\", \"/deploy\"].includes(incomingData.input.command) ? \"High\" : \"Low\",\n  status: \"Running\",\n  created_at: incomingData.meta.timestamp,\n  chat_id: incomingData.meta.chat_id,\n  user: incomingData.meta.username,\n  routing_mode,\n};\n\nreturn [{ json: mission }];"
+        "jsCode": "// Get parsed details from the previous node\nlet incomingData;\ntry {\n  incomingData = $('Authentication & Basic Parser').item.json;\n} catch (e) {\n  // Fired by the Scheduling System, not a live Telegram message - see\n  // \"Build Synthetic Schedule Payload\", which produces the identical shape.\n  incomingData = $('Build Synthetic Schedule Payload').item.json;\n}\n\n// Generate a random 6-digit Mission ID number (e.g., M-482910)\nconst randomId = Math.floor(100000 + Math.random() * 900000);\nconst missionId = incomingData.pre_assigned_mission_id || `M-${randomId}`;\n\n// EXEC_PROFILE_ROUTING_V1. `ai:` is today's human-typed Telegram\n// convenience for requesting automatic execution-profile routing -\n// stripped from `arguments` here and recorded as its own column\n// (routing_mode), so the Queue Processor's routing layer never has to\n// parse text at execution time. A future AI Engine can request the same\n// behaviour directly by inserting a mission row with routing_mode='auto'\n// via the data table API - no text convention involved at all. Every\n// other prefix (git:/node:/claude:/codex:/ps:/bare) is completely\n// unaffected: routing_mode defaults to 'manual', the existing,\n// byte-identical resolution path in the Queue Processor.\nconst rawArgs = String(incomingData.input.arguments || \"\");\nlet routing_mode = \"manual\", finalArgs = rawArgs, preferred_profile = null;\nif (/^\\s*ai:/i.test(rawArgs)) {\n  routing_mode = \"auto\";\n  finalArgs = rawArgs.replace(/^\\s*ai:/i, \"\").trim();\n} else if (/^\\s*claude:/i.test(rawArgs)) {\n  /* EXEC_PROFILE_ROUTING_V2 (Task 0 provider-fallback fix, 2026-07-25). */\n  // claude:/codex: are AI-provider runners, same as ai: - route them through\n  // the execution-profile engine too so a failed provider (e.g. Claude Pro)\n  // automatically hops to the next eligible profile instead of just retrying\n  // the same one and dying (was the M-365147 failure mode). preferred_profile\n  // pins the FIRST attempt to the exact profile the operator asked for, so\n  // day-to-day behavior is unchanged until that profile actually fails.\n  // git:/node:/ps:/bare are untouched - they are local runners, not AI\n  // providers, and stay permanently manual.\n  routing_mode = \"auto\";\n  preferred_profile = \"claude-pro\";\n  finalArgs = rawArgs.replace(/^\\s*claude:/i, \"\").trim();\n} else if (/^\\s*codex:/i.test(rawArgs)) {\n  routing_mode = \"auto\";\n  preferred_profile = \"openrouter\";\n  finalArgs = rawArgs.replace(/^\\s*codex:/i, \"\").trim();\n}\n\n// Standardized Mission Object Structure\nconst mission = {\n  mission_id: missionId,\n  command: incomingData.input.command,\n  arguments: finalArgs,\n  project: \"DevelopmentOS\",\n  priority: [\"/build\", \"/deploy\"].includes(incomingData.input.command) ? \"High\" : \"Low\",\n  status: \"Running\",\n  created_at: incomingData.meta.timestamp,\n  chat_id: incomingData.meta.chat_id,\n  user: incomingData.meta.username,\n  routing_mode,\n  preferred_profile,\n};\n\nreturn [{ json: mission }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1372,7 +1372,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// QUEUE_MISSION_FIX_V1\nconst mission = $input.item.json;\nconst args = mission.arguments || \"\";\nconst depMatch = args.match(/after:(M-\\d+)/);\nconst depends_on = depMatch ? depMatch[1] : \"\";\nconst queued_at = new Date().toISOString();\nconst response = `Mission Queued\\n\\nYour ${mission.command} mission has been added to the queue.${depends_on ? `\\nWaiting on: ${depends_on}` : \"\"}\\nUse /queue to check position.`;\nreturn [{ json: { ...mission, status: \"Queued\", queued_at, depends_on, retry_count: 0, response } }];"
+        "jsCode": "// QUEUE_MISSION_FIX_V1\nconst mission = $input.item.json;\nconst args = mission.arguments || \"\";\nconst depMatch = args.match(/after:(M-\\d+)/);\nconst depends_on = depMatch ? depMatch[1] : \"\";\nconst queued_at = new Date().toISOString();\nconst response = `Mission Queued\\n\\nYour ${mission.command} mission has been added to the queue.${depends_on ? `\\nWaiting on: ${depends_on}` : \"\"}\\nUse /queue to check position.`;\nconst _preApproved = (() => { try { return $('Build Synthetic Schedule Payload').item.json.meta.pre_approved === true; } catch (e) { return false; } })();\nreturn [{ json: { ...mission, status: (_preApproved ? \"Approved\" : \"Queued\"), queued_at, depends_on, retry_count: 0, response } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2584,7 +2584,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// A tap sends \"/approve M-123\" | \"/reject M-123\"; typing works identically.\n//\n// SAFETY: the old version validated only that the id LOOKED like a mission id.\n// It never checked the mission's CURRENT state, so tapping a stale Approve\n// button — one left in the chat history from a prompt that was already handled,\n// or a duplicate prompt — flipped a Completed/Failed/Rejected mission back to\n// `Approved`, and the queue then executed its command AGAIN. For a destructive\n// mission (there is a real `rm -rf testfolder` prompt sitting in this chat's\n// history) that is a re-execution hole, not just noise.\n//\n// Approval is now only legal as a transition OUT OF `Pending Approval`.\nconst mission = $('Mission Builder').item.json;\nconst target = String(mission.arguments || '').trim().split(/\\s+/)[0];\nconst approve = mission.command === '/approve';\nconst verb = approve ? 'Approve' : 'Reject';\n\nif (!target || !/^M-\\d+$/i.test(target)) {\n  return [{ json: { ok: 'no', target: null,\n    response: 'Usage: ' + mission.command + ' M-123456\\n\\nNo valid mission id given.' } }];\n}\n\nconst rows = $input.all().map(i => i.json).filter(r => r && r.mission_id);\nconst row = rows.find(r => String(r.mission_id).toUpperCase() === target.toUpperCase());\n\nif (!row) {\n  return [{ json: { ok: 'no', target,\n    response: '⚠️ Mission `' + target + '` does not exist.\\n\\n'\n      + 'It may have been removed. Nothing was changed.' } }];\n}\n\nconst status = String(row.status || '');\n\nif (status !== 'Pending Approval') {\n  const already = /^(Completed|Failed|Rejected|Cancelled)$/.test(status);\n  return [{ json: { ok: 'no', target,\n    response: '⚠️ `' + target + '` is *' + status + '* — it is not awaiting approval, so '\n      + verb.toLowerCase() + ' does nothing.\\n\\n'\n      + (already\n        ? 'This mission already finished. You are most likely tapping an old button from earlier '\n          + 'in the chat — re-approving it would have re-run `'\n          + String(row.arguments || row.command || '').slice(0, 80) + '`.\\n\\n'\n          + 'Nothing was changed. Use /missions to see what is actually waiting.'\n        : 'Nothing was changed. Use /missions to see what is actually waiting.') } }];\n}\n\nreturn [{ json: {\n  ok: 'yes',\n  target,\n  new_status: approve ? 'Approved' : 'Rejected',\n  response: approve\n    ? '✅ Approved `' + target + '`\\n\\n`' + String(row.arguments || row.command || '').slice(0, 120)\n      + '`\\n\\nIt runs on the next tick (~60s). Approval is single-use.'\n    : '🚫 Rejected `' + target + '`\\n\\nIt will not run.',\n} }];"
+        "jsCode": "// A tap sends \"/approve M-123\" | \"/reject M-123\" | \"/approve S-123\" | \"/reject S-123\".\n// v0.5 Task 1: S- ids approve a pending SCHEDULE (scheduled_missions); M- ids\n// approve a pending MISSION (missions) exactly as before. Approval is only ever\n// legal as a transition OUT OF 'Pending Approval' (stale-button re-exec guard).\nconst mission = $('Mission Builder').item.json;\nconst rawArgs = String(mission.arguments || '').trim();\nconst argMatch = rawArgs.match(/^(\\S+)\\s*([\\s\\S]*)$/);\nconst target = argMatch ? argMatch[1] : '';\nconst rejectReasonInput = argMatch ? argMatch[2].trim() : '';\nconst approve = mission.command === '/approve';\nconst verb = approve ? 'Approve' : 'Reject';\nconst isMission = /^M-\\d+$/i.test(target);\nconst isSchedule = /^S-\\d+$/i.test(target);\nif (!target || (!isMission && !isSchedule)) {\n  return [{ json: { ok: 'no', target: null,\n    response: 'Usage: ' + mission.command + ' M-123456  (or S-123456 for a schedule)\\n\\nNo valid id given.' } }];\n}\nif (isSchedule) {\n  let schedules = [];\n  try { schedules = $('Get Schedules For Approval').all().map(i => i.json).filter(r => r && r.schedule_id); } catch (e) { schedules = []; }\n  const row = schedules.find(r => String(r.schedule_id).toUpperCase() === target.toUpperCase());\n  if (!row) {\n    return [{ json: { ok: 'no', target,\n      response: '\\u26A0\\uFE0F Schedule `' + target + '` does not exist. Nothing was changed.' } }];\n  }\n  const ap = String(row.approval_status || '');\n  if (ap !== 'Pending Approval') {\n    return [{ json: { ok: 'no', target,\n      response: '\\u26A0\\uFE0F `' + target + '` is *' + (ap || 'not pending') + '* \\u2014 it is not awaiting approval, so ' + verb.toLowerCase() + ' does nothing.\\n\\nNothing was changed.' } }];\n  }\n  return [{ json: {\n    ok: 'yes', target, is_schedule: true,\n    new_status: approve ? 'Approved' : 'Rejected',\n    rejection_reason: approve ? '' : rejectReasonInput,\n    response: approve\n      ? '\\u2705 Approved schedule `' + target + '`\\n\\n`' + String(row.command || '') + ' ' + String(row.arguments || '').slice(0, 100) + '`\\n\\nIt will run at its scheduled time.'\n      : '\\uD83D\\uDEAB Rejected schedule `' + target + '`' + (rejectReasonInput ? '\\n\\nReason: ' + rejectReasonInput : '') + '\\n\\nIt will not run.',\n  } }];\n}\n// ----- mission (M-) path: behavior unchanged -----\nlet rows = [];\ntry { rows = $('Get Missions For Approval').all().map(i => i.json).filter(r => r && r.mission_id); } catch (e) { rows = []; }\nconst row = rows.find(r => String(r.mission_id).toUpperCase() === target.toUpperCase());\nif (!row) {\n  return [{ json: { ok: 'no', target,\n    response: '\\u26A0\\uFE0F Mission `' + target + '` does not exist.\\n\\nIt may have been removed. Nothing was changed.' } }];\n}\nconst status = String(row.status || '');\nif (status !== 'Pending Approval') {\n  const already = /^(Completed|Failed|Rejected|Cancelled)$/.test(status);\n  return [{ json: { ok: 'no', target,\n    response: '\\u26A0\\uFE0F `' + target + '` is *' + status + '* \\u2014 it is not awaiting approval, so ' + verb.toLowerCase() + ' does nothing.\\n\\n'\n      + (already ? 'This mission already finished. You are most likely tapping an old button from earlier in the chat \\u2014 re-approving it would have re-run `' + String(row.arguments || row.command || '').slice(0, 80) + '`.\\n\\nNothing was changed. Use /missions to see what is actually waiting.' : 'Nothing was changed. Use /missions to see what is actually waiting.') } }];\n}\nreturn [{ json: {\n  ok: 'yes', target, is_schedule: false,\n  new_status: approve ? 'Approved' : 'Rejected',\n  rejection_reason: approve ? '' : rejectReasonInput,\n  approval_message_id: row.approval_message_id || '',\n  approval_chat_id: row.chat_id,\n  response: approve\n    ? '\\u2705 Approved `' + target + '`\\n\\n`' + String(row.arguments || row.command || '').slice(0, 120) + '`\\n\\nIt runs on the next tick (~60s). Approval is single-use.'\n    : '\\uD83D\\uDEAB Rejected `' + target + '`' + (rejectReasonInput ? '\\n\\nReason: ' + rejectReasonInput : '') + '\\n\\nIt will not run.',\n} }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -2616,7 +2616,8 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "status": "={{ $json.new_status }}"
+            "status": "={{ $json.new_status }}",
+            "rejection_reason": "={{ $json.rejection_reason }}"
           },
           "matchingColumns": [
             "mission_id"
@@ -2625,6 +2626,16 @@
             {
               "id": "status",
               "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "rejection_reason",
+              "displayName": "rejection_reason",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -4678,11 +4689,12 @@
         3900
       ],
       "id": "profile_get_row",
-      "name": "Get Profile Row"
+      "name": "Get Profile Row",
+      "alwaysOutputData": true
     },
     {
       "parameters": {
-        "jsCode": "const cmd = $('Parse Profile Command').first().json;\nconst rows = $input.all().map(i => i.json);\nconst mission = $('Mission Builder').item.json;\n\nif (rows.length === 0) {\n  return [{ json: { ...mission, skip: true, response: `Profile not found: ${cmd.target}\\n\\nUse /profiles to see registered provider names.` } }];\n}\nif (rows.length > 1) {\n  return [{ json: { ...mission, skip: true, response: `Ambiguous provider: ${cmd.target} matches ${rows.length} profiles.\\n\\nProvider names are not unique per-profile yet - inspect execution_profiles directly, or use /profiles to see all rows.` } }];\n}\n\nconst row = rows[0];\nconst out = {\n  provider: row.provider, enabled: row.enabled, priority: row.priority,\n  health: row.health, runner: row.runner, model: row.model, notes: row.notes\n};\n\nlet summary = '';\nif (cmd.action === 'enable') { out.enabled = true; summary = 'enabled'; }\nelse if (cmd.action === 'disable') { out.enabled = false; summary = 'disabled'; }\nelse if (cmd.action === 'remove') { out.enabled = false; out.health = 'deleted'; summary = 'removed (soft-deleted: enabled=false, health=deleted)'; }\nelse if (cmd.action === 'priority') {\n  if (cmd.priority == null) {\n    return [{ json: { ...mission, skip: true, response: 'Usage: /profile priority <provider> <integer>' } }];\n  }\n  out.priority = cmd.priority;\n  summary = `priority set to ${cmd.priority}`;\n} else if (cmd.action === 'edit') {\n  const f = cmd.fields || {};\n  const unsupported = Object.keys(f).filter(k => !['runner','model','priority','enabled','notes'].includes(k));\n  if (f.runner) out.runner = f.runner;\n  if (f.model) out.model = f.model;\n  if (f.priority) out.priority = parseInt(f.priority, 10);\n  if (f.enabled) out.enabled = String(f.enabled).toLowerCase() !== 'no';\n  if (f.notes) out.notes = f.notes;\n  summary = `updated (${Object.keys(f).join(', ') || 'no fields given'})` +\n    (unsupported.length ? `\\n\\nNote: fields not supported by current schema, ignored: ${unsupported.join(', ')} (base_url/api_key are not columns on execution_profiles yet)` : '');\n}\n\nreturn [{ json: { ...mission, skip: false, ...out, summary } }];"
+        "jsCode": "const cmd = $('Parse Profile Command').first().json;\n// ALWAYS_OUTPUT_DATA_FIX_V1 (v0.4 stabilization, 2026-07-25). Get Profile Row\n// now has alwaysOutputData:true so a zero-match lookup still reaches this\n// node (previously: zero items in meant n8n never ran this node at all, so\n// the not-found reply below never fired and the mission stayed stuck in\n// Running forever - see M-824532). The placeholder item that produces has\n// no real columns, so it's filtered out here rather than counted as a row.\nconst rows = $input.all().map(i => i.json).filter(r => r && r.provider);\nconst mission = $('Mission Builder').item.json;\n\nif (rows.length === 0) {\n  return [{ json: { ...mission, skip: true, response: `Profile not found: ${cmd.target}\\n\\nUse /profiles to see registered provider names.` } }];\n}\nif (rows.length > 1) {\n  return [{ json: { ...mission, skip: true, response: `Ambiguous provider: ${cmd.target} matches ${rows.length} profiles.\\n\\nProvider names are not unique per-profile yet - inspect execution_profiles directly, or use /profiles to see all rows.` } }];\n}\n\nconst row = rows[0];\nconst out = {\n  provider: row.provider, enabled: row.enabled, priority: row.priority,\n  health: row.health, runner: row.runner, model: row.model, notes: row.notes\n};\n\nlet summary = '';\nif (cmd.action === 'enable') { out.enabled = true; summary = 'enabled'; }\nelse if (cmd.action === 'disable') { out.enabled = false; summary = 'disabled'; }\nelse if (cmd.action === 'remove') { out.enabled = false; out.health = 'deleted'; summary = 'removed (soft-deleted: enabled=false, health=deleted)'; }\nelse if (cmd.action === 'priority') {\n  if (cmd.priority == null) {\n    return [{ json: { ...mission, skip: true, response: 'Usage: /profile priority <provider> <integer>' } }];\n  }\n  out.priority = cmd.priority;\n  summary = `priority set to ${cmd.priority}`;\n} else if (cmd.action === 'edit') {\n  const f = cmd.fields || {};\n  const unsupported = Object.keys(f).filter(k => !['runner','model','priority','enabled','notes'].includes(k));\n  if (f.runner) out.runner = f.runner;\n  if (f.model) out.model = f.model;\n  if (f.priority) out.priority = parseInt(f.priority, 10);\n  if (f.enabled) out.enabled = String(f.enabled).toLowerCase() !== 'no';\n  if (f.notes) out.notes = f.notes;\n  summary = `updated (${Object.keys(f).join(', ') || 'no fields given'})` +\n    (unsupported.length ? `\\n\\nNote: fields not supported by current schema, ignored: ${unsupported.join(', ')} (base_url/api_key are not columns on execution_profiles yet)` : '');\n}\n\nreturn [{ json: { ...mission, skip: false, ...out, summary } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -4972,7 +4984,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Returns { ok, whenISO, error }. \"now\" (real UTC) is the reference point for\n// relative offsets; absolute/tomorrow forms are interpreted as Asia/Dhaka\n// (UTC+6) wall-clock and converted to a real UTC instant (Dhaka - 6h = UTC).\nfunction parseTimeSpec(str, nowMs) {\n  const s = String(str || '').trim();\n  const now = nowMs != null ? nowMs : Date.now();\n\n  // relative: 30m / 2h / 1d\n  let m = s.match(/^(\\d+)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b\\s*(.*)$/i);\n  if (m) {\n    const n = parseInt(m[1], 10);\n    const unit = m[2].toLowerCase();\n    const restText = m[3];\n    let ms;\n    if (unit[0] === 'm') ms = n * 60000;\n    else if (unit[0] === 'h') ms = n * 3600000;\n    else ms = n * 86400000;\n    return { ok: true, whenMs: now + ms, rest: restText };\n  }\n\n  // absolute: 2026-08-01 14:30 <rest>  (Dhaka wall-clock)\n  m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/);\n  if (m) {\n    const [, y, mo, d, hh, mi, restText] = m;\n    const asIfUtc = Date.UTC(+y, +mo - 1, +d, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  // \"tomorrow HH:MM <rest>\" (Dhaka wall-clock)\n  m = s.match(/^tomorrow\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/i);\n  if (m) {\n    const [, hh, mi, restText] = m;\n    const dhakaNow = new Date(now + 6 * 3600000);\n    const y = dhakaNow.getUTCFullYear(), mo = dhakaNow.getUTCMonth(), d = dhakaNow.getUTCDate();\n    const asIfUtc = Date.UTC(y, mo, d + 1, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  return { ok: false, error: 'Unrecognized time format. Use 30m / 2h / 1d, \"YYYY-MM-DD HH:MM\", or \"tomorrow HH:MM\".' };\n}\nfunction fmtDhaka(iso) {\n  const t = Date.parse(iso);\n  if (!Number.isFinite(t)) return '(unknown)';\n  const d = new Date(t + 6 * 3600000);\n  const p2 = n => String(n).padStart(2, '0');\n  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];\n  const MONS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n  const dd = d.getUTCDate();\n  return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ', ' + DAYS[d.getUTCDay()] + ' '\n    + dd + ' ' + MONS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();\n}\n\nconst mission = $('Mission Builder').item.json;\nconst raw = String(mission.arguments || '').trim();\nconst existing = $input.all().map(i => i.json);\n\nif (!raw) {\n  return [{ json: { skip: true, response: 'Usage: /schedule <when> <command>\\n\\nExamples:\\n/schedule 30m /build ai: continue\\n/schedule tomorrow 09:00 /build git: status\\n/schedule 2026-08-01 14:30 /build ai: daily report\\n\\nSee /help schedule for details.' } }];\n}\n\nconst parsed = parseTimeSpec(raw);\nif (!parsed.ok) {\n  return [{ json: { skip: true, response: 'Schedule failed\\n\\n' + parsed.error } }];\n}\n\nconst rest = String(parsed.rest || '').trim();\nif (!rest.startsWith('/')) {\n  return [{ json: { skip: true, response: 'Schedule failed\\n\\nThe scheduled text must start with a command, e.g.:\\n/schedule 2h /build ai: continue' } }];\n}\nconst sp = rest.indexOf(' ');\nconst innerCommand = sp === -1 ? rest : rest.slice(0, sp);\nconst innerArguments = sp === -1 ? '' : rest.slice(sp + 1).trim();\n\nconst now = Date.now();\nif (parsed.whenMs <= now) {\n  return [{ json: { skip: true, response: 'Schedule failed\\n\\nThat time is in the past. Pick a future time.' } }];\n}\nconst scheduledAtISO = new Date(parsed.whenMs).toISOString();\n\nconst DUP_TOLERANCE_MS = 60000; // catches a genuine double-submit (e.g. Telegram retry) even though scheduled_at is computed fresh each call and will not match to the millisecond\nconst dup = existing.find(r => r.command === innerCommand && r.arguments === innerArguments && Math.abs(Date.parse(r.scheduled_at) - parsed.whenMs) <= DUP_TOLERANCE_MS);\nif (dup) {\n  return [{ json: { skip: true, response: 'Already scheduled\\n\\n' + dup.schedule_id + ' runs the identical command at the identical time.\\n\\nUse /scheduled to see it, or /reschedule ' + dup.schedule_id + ' <new time> to move it.' } }];\n}\n\nconst scheduleId = 'S-' + Math.floor(100000 + Math.random() * 900000);\nreturn [{ json: {\n  skip: false, schedule_id: scheduleId, command: innerCommand, arguments: innerArguments, arg_value: innerArguments,\n  raw_time_spec: raw.slice(0, raw.length - rest.length).trim(), scheduled_at: scheduledAtISO,\n  status: 'Pending', chat_id: mission.chat_id, user: mission.user,\n  created_at: new Date(now).toISOString(), fired_at: '', fired_mission_id: '',\n  display_time: fmtDhaka(scheduledAtISO)\n} }];"
+        "jsCode": "// Returns { ok, whenISO, error }. \"now\" (real UTC) is the reference point for\n// relative offsets; absolute/tomorrow forms are interpreted as Asia/Dhaka\n// (UTC+6) wall-clock and converted to a real UTC instant (Dhaka - 6h = UTC).\nfunction parseTimeSpec(str, nowMs) {\n  const s = String(str || '').trim();\n  const now = nowMs != null ? nowMs : Date.now();\n\n  // relative: 30m / 2h / 1d\n  // TIME_PARSER_DECIMAL_HOURS_V1 (2026-07-25). Accepts an optional decimal\n  // fraction on the numeric token (1.5h, 0.5h, 2.25h, ...) for every unit -\n  // integers (30m, 2h, 1d, 90m, 120m) parse byte-identically to before.\n  // Result is rounded to the nearest exact minute so a decimal-hour spec\n  // (e.g. 1.8h) always lands on a whole-minute boundary, never a fractional\n  // millisecond one.\n  let m = s.match(/^(\\d+(?:\\.\\d+)?)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b\\s*([\\s\\S]*)$/i);\n  if (m) {\n    const n = parseFloat(m[1]);\n    const unit = m[2].toLowerCase();\n    const restText = m[3];\n    let ms;\n    if (unit[0] === 'm') ms = n * 60000;\n    else if (unit[0] === 'h') ms = n * 3600000;\n    else ms = n * 86400000;\n    ms = Math.round(ms / 60000) * 60000;\n    return { ok: true, whenMs: now + ms, rest: restText };\n  }\n\n  // absolute: 2026-08-01 14:30 <rest>  (Dhaka wall-clock)\n  m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})\\s*([\\s\\S]*)$/);\n  if (m) {\n    const [, y, mo, d, hh, mi, restText] = m;\n    const asIfUtc = Date.UTC(+y, +mo - 1, +d, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  // \"tomorrow HH:MM <rest>\" (Dhaka wall-clock)\n  m = s.match(/^tomorrow\\s+(\\d{1,2}):(\\d{2})\\s*([\\s\\S]*)$/i);\n  if (m) {\n    const [, hh, mi, restText] = m;\n    const dhakaNow = new Date(now + 6 * 3600000);\n    const y = dhakaNow.getUTCFullYear(), mo = dhakaNow.getUTCMonth(), d = dhakaNow.getUTCDate();\n    const asIfUtc = Date.UTC(y, mo, d + 1, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  return { ok: false, error: 'Unrecognized time format. Use 30m / 2h / 1d, \"YYYY-MM-DD HH:MM\", or \"tomorrow HH:MM\".' };\n}\nfunction fmtDhaka(iso) {\n  const t = Date.parse(iso);\n  if (!Number.isFinite(t)) return '(unknown)';\n  const d = new Date(t + 6 * 3600000);\n  const p2 = n => String(n).padStart(2, '0');\n  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];\n  const MONS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n  const dd = d.getUTCDate();\n  return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ', ' + DAYS[d.getUTCDay()] + ' '\n    + dd + ' ' + MONS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();\n}\n\nconst mission = $('Mission Builder').item.json;\nconst raw = String(mission.arguments || '').trim();\nconst existing = $input.all().map(i => i.json);\n\nif (!raw) {\n  return [{ json: { skip: true, response: 'Usage: /schedule <when> <command>\\n\\nExamples:\\n/schedule 30m /build ai: continue\\n/schedule tomorrow 09:00 /build git: status\\n/schedule 2026-08-01 14:30 /build ai: daily report\\n\\nSee /help schedule for details.' } }];\n}\n\nconsole.log('[schedule-parser] exact raw received (len=' + raw.length + ', newlines=' + ((raw.match(/\\n/g) || []).length) + '): ' + JSON.stringify(raw));\n\nconst parsed = parseTimeSpec(raw);\nif (!parsed.ok) {\n  return [{ json: { skip: true, response: 'Schedule failed\\n\\n' + parsed.error } }];\n}\n\nconst rest = String(parsed.rest || '').trim();\nif (!rest.startsWith('/')) {\n  return [{ json: { skip: true, response: 'Schedule failed\\n\\nThe scheduled text must start with a command, e.g.:\\n/schedule 2h /build ai: continue' } }];\n}\nconst sp = rest.indexOf(' ');\nconst innerCommand = sp === -1 ? rest : rest.slice(0, sp);\nconst innerArguments = sp === -1 ? '' : rest.slice(sp + 1).trim();\n\nconst now = Date.now();\nif (parsed.whenMs <= now) {\n  return [{ json: { skip: true, response: 'Schedule failed\\n\\nThat time is in the past. Pick a future time.' } }];\n}\nconst scheduledAtISO = new Date(parsed.whenMs).toISOString();\n\nconst DUP_TOLERANCE_MS = 60000; // catches a genuine double-submit (e.g. Telegram retry) even though scheduled_at is computed fresh each call and will not match to the millisecond\nconst dup = existing.find(r => r.command === innerCommand && r.arguments === innerArguments && Math.abs(Date.parse(r.scheduled_at) - parsed.whenMs) <= DUP_TOLERANCE_MS);\nif (dup) {\n  return [{ json: { skip: true, response: 'Already scheduled\\n\\n' + dup.schedule_id + ' runs the identical command at the identical time.\\n\\nUse /scheduled to see it, or /reschedule ' + dup.schedule_id + ' <new time> to move it.' } }];\n}\n\nconst scheduleId = 'S-' + Math.floor(100000 + Math.random() * 900000);\nreturn [{ json: {\n  skip: false, schedule_id: scheduleId, command: innerCommand, arguments: innerArguments, arg_value: innerArguments,\n  raw_time_spec: raw.slice(0, raw.length - rest.length).trim(), scheduled_at: scheduledAtISO,\n  status: 'Pending', chat_id: mission.chat_id, user: mission.user,\n  created_at: new Date(now).toISOString(), fired_at: '', fired_mission_id: '',\n  display_time: fmtDhaka(scheduledAtISO)\n} }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -5039,7 +5051,10 @@
             "user": "={{ $json.user }}",
             "created_at": "={{ $json.created_at }}",
             "fired_at": "",
-            "fired_mission_id": ""
+            "fired_mission_id": "",
+            "approval_status": "={{ $json.approval_status }}",
+            "decision_level": "={{ $json.decision_level }}",
+            "decision_reason": "={{ $json.decision_reason }}"
           },
           "schema": [
             {
@@ -5151,6 +5166,36 @@
               "type": "string",
               "readOnly": false,
               "removed": false
+            },
+            {
+              "id": "approval_status",
+              "displayName": "approval_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "decision_level",
+              "displayName": "decision_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "decision_reason",
+              "displayName": "decision_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
             }
           ],
           "attemptToConvertTypes": false,
@@ -5219,7 +5264,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Returns { ok, whenISO, error }. \"now\" (real UTC) is the reference point for\n// relative offsets; absolute/tomorrow forms are interpreted as Asia/Dhaka\n// (UTC+6) wall-clock and converted to a real UTC instant (Dhaka - 6h = UTC).\nfunction parseTimeSpec(str, nowMs) {\n  const s = String(str || '').trim();\n  const now = nowMs != null ? nowMs : Date.now();\n\n  // relative: 30m / 2h / 1d\n  let m = s.match(/^(\\d+)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b\\s*(.*)$/i);\n  if (m) {\n    const n = parseInt(m[1], 10);\n    const unit = m[2].toLowerCase();\n    const restText = m[3];\n    let ms;\n    if (unit[0] === 'm') ms = n * 60000;\n    else if (unit[0] === 'h') ms = n * 3600000;\n    else ms = n * 86400000;\n    return { ok: true, whenMs: now + ms, rest: restText };\n  }\n\n  // absolute: 2026-08-01 14:30 <rest>  (Dhaka wall-clock)\n  m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/);\n  if (m) {\n    const [, y, mo, d, hh, mi, restText] = m;\n    const asIfUtc = Date.UTC(+y, +mo - 1, +d, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  // \"tomorrow HH:MM <rest>\" (Dhaka wall-clock)\n  m = s.match(/^tomorrow\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/i);\n  if (m) {\n    const [, hh, mi, restText] = m;\n    const dhakaNow = new Date(now + 6 * 3600000);\n    const y = dhakaNow.getUTCFullYear(), mo = dhakaNow.getUTCMonth(), d = dhakaNow.getUTCDate();\n    const asIfUtc = Date.UTC(y, mo, d + 1, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  return { ok: false, error: 'Unrecognized time format. Use 30m / 2h / 1d, \"YYYY-MM-DD HH:MM\", or \"tomorrow HH:MM\".' };\n}\nfunction fmtDhaka(iso) {\n  const t = Date.parse(iso);\n  if (!Number.isFinite(t)) return '(unknown)';\n  const d = new Date(t + 6 * 3600000);\n  const p2 = n => String(n).padStart(2, '0');\n  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];\n  const MONS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n  const dd = d.getUTCDate();\n  return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ', ' + DAYS[d.getUTCDay()] + ' '\n    + dd + ' ' + MONS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();\n}\n\nconst rows = $input.all().map(i => i.json);\nconst pending = rows.filter(r => r.status === 'Pending').sort((a,b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));\nconst recent = rows.filter(r => r.status !== 'Pending')\n  .sort((a,b) => Date.parse(b.fired_at || b.created_at) - Date.parse(a.fired_at || a.created_at)).slice(0, 5);\n\nconst pendingLines = pending.map((r, i) => (i+1) + '. ' + r.schedule_id + ' \\u00b7 ' + fmtDhaka(r.scheduled_at)\n  + '\\n   ' + r.command + ' ' + r.arguments);\nconst recentLines = recent.map(r => r.schedule_id + ' \\u00b7 ' + r.status + ' \\u00b7 ' + r.command + ' ' + r.arguments);\n\nconst text = 'Scheduled Missions\\n\\n' +\n  (pendingLines.length ? pendingLines.join('\\n\\n') : '(nothing pending)') +\n  (recentLines.length ? '\\n\\nRecent: \\n' + recentLines.join('\\n') : '');\n\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: text } }];"
+        "jsCode": "// Returns { ok, whenISO, error }. \"now\" (real UTC) is the reference point for\n// relative offsets; absolute/tomorrow forms are interpreted as Asia/Dhaka\n// (UTC+6) wall-clock and converted to a real UTC instant (Dhaka - 6h = UTC).\nfunction parseTimeSpec(str, nowMs) {\n  const s = String(str || '').trim();\n  const now = nowMs != null ? nowMs : Date.now();\n\n  // relative: 30m / 2h / 1d\n  let m = s.match(/^(\\d+)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b\\s*(.*)$/i);\n  if (m) {\n    const n = parseInt(m[1], 10);\n    const unit = m[2].toLowerCase();\n    const restText = m[3];\n    let ms;\n    if (unit[0] === 'm') ms = n * 60000;\n    else if (unit[0] === 'h') ms = n * 3600000;\n    else ms = n * 86400000;\n    return { ok: true, whenMs: now + ms, rest: restText };\n  }\n\n  // absolute: 2026-08-01 14:30 <rest>  (Dhaka wall-clock)\n  m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/);\n  if (m) {\n    const [, y, mo, d, hh, mi, restText] = m;\n    const asIfUtc = Date.UTC(+y, +mo - 1, +d, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  // \"tomorrow HH:MM <rest>\" (Dhaka wall-clock)\n  m = s.match(/^tomorrow\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/i);\n  if (m) {\n    const [, hh, mi, restText] = m;\n    const dhakaNow = new Date(now + 6 * 3600000);\n    const y = dhakaNow.getUTCFullYear(), mo = dhakaNow.getUTCMonth(), d = dhakaNow.getUTCDate();\n    const asIfUtc = Date.UTC(y, mo, d + 1, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  return { ok: false, error: 'Unrecognized time format. Use 30m / 2h / 1d, \"YYYY-MM-DD HH:MM\", or \"tomorrow HH:MM\".' };\n}\nfunction fmtDhaka(iso) {\n  const t = Date.parse(iso);\n  if (!Number.isFinite(t)) return '(unknown)';\n  const d = new Date(t + 6 * 3600000);\n  const p2 = n => String(n).padStart(2, '0');\n  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];\n  const MONS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n  const dd = d.getUTCDate();\n  return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ', ' + DAYS[d.getUTCDay()] + ' '\n    + dd + ' ' + MONS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();\n}\n\nconst rows = $input.all().map(i => i.json);\nconst pending = rows.filter(r => r.status === 'Pending').sort((a,b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));\nconst recent = rows.filter(r => r.status !== 'Pending')\n  .sort((a,b) => Date.parse(b.fired_at || b.created_at) - Date.parse(a.fired_at || a.created_at)).slice(0, 5);\n\nconst pendingLines = pending.map((r, i) => (i+1) + '. ' + r.schedule_id + ' \\u00b7 ' + fmtDhaka(r.scheduled_at)\n  + '\\n   ' + r.command + ' ' + r.arguments);\nconst recentLines = recent.map(r => r.schedule_id + ' \\u00b7 ' + r.status + ' \\u00b7 ' + r.command + ' ' + r.arguments);\n\n// TELEGRAM_LENGTH_SAFETY_V1 (v0.4 stabilization, 2026-07-25). Telegram\n// rejects sendMessage over 4096 chars with a 400 - with ~20+ pending\n// schedules the raw join could exceed that and the whole /scheduled reply\n// silently failed to send. Truncates the PENDING list (already soonest-\n// first) to a safe character budget and says how many were left out.\n// Small lists are completely unaffected - this only ever removes lines,\n// never adds or reorders anything, so the fitting-list output is\n// byte-identical to before.\nconst TELEGRAM_LIMIT = 4096;\nconst HEADER = 'Scheduled Missions\\n\\n';\nconst RECENT_BLOCK = recentLines.length ? ('\\n\\nRecent: \\n' + recentLines.join('\\n')) : '';\n// FOOTER_BUDGET covers everything appended AFTER this node runs, which the\n// first version of this fix missed - live-tested and found the hard way\n// (exec 14751, 'message is too long' at 4066/4074 chars): 'Build Final\n// Message' appends '\\n\\n- <mission_id> - <status> - <ms>ms' (~40 chars),\n// and n8n's Telegram node itself appends its own\n// '\\n\\nThis message was sent automatically with n8n' watermark (~48 chars)\n// on top of that - neither is visible to this node's own text budgeting.\n// 400 chars leaves large headroom over the ~90 chars actually needed.\nconst FOOTER_BUDGET = 400;\nconst budget = TELEGRAM_LIMIT - HEADER.length - RECENT_BLOCK.length - FOOTER_BUDGET;\n\nlet shown = pendingLines;\nlet omitted = 0;\nif (pendingLines.length && pendingLines.join('\\n\\n').length > budget) {\n  shown = [];\n  let used = 0;\n  for (const line of pendingLines) {\n    const cost = shown.length ? line.length + 2 : line.length;\n    if (used + cost > budget) break;\n    shown.push(line);\n    used += cost;\n  }\n  omitted = pendingLines.length - shown.length;\n}\n\nconst pendingBody = shown.length ? shown.join('\\n\\n') : '(nothing pending)';\nconst omittedNote = omitted > 0\n  ? `\\n\\n...and ${omitted} more pending (showing the ${shown.length} soonest). Full list omitted - Telegram's message length limit. Use /unschedule <id> to clear old ones.`\n  : '';\n\nconst text = HEADER + pendingBody + omittedNote + RECENT_BLOCK;\n\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: text } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -5752,7 +5797,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const rows = $input.all().map(i => i.json);\nconst now = Date.now();\nconst due = rows.filter(r => Date.parse(r.scheduled_at) <= now);\nreturn due.map(r => ({ json: { ...r, pre_mission_id: 'M-' + Math.floor(100000 + Math.random() * 900000) } }));"
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst now = Date.now();\n// v0.5 Task 1: only promote schedules that passed schedule-time approval.\n// Legacy rows created before v0.5 have no approval_status - treat blank as\n// approved so they are never stranded. 'Pending Approval'/'Rejected' are held.\nconst isApproved = (r) => { const a = String(r.approval_status || ''); return a === '' || a === 'Approved'; };\nconst due = rows.filter(r => isApproved(r) && Date.parse(r.scheduled_at) <= now);\nreturn due.map(r => ({ json: { ...r, pre_mission_id: 'M-' + Math.floor(100000 + Math.random() * 900000) } }));"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -5856,7 +5901,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Builds the exact shape \"Authentication & Basic Parser\" produces, so\n// Mission Builder (and everything downstream: Switch, approval, provider\n// routing, retry, logging) treats a fired schedule identically to a\n// manually-typed Telegram command. See Mission Builder's try/catch fallback.\nreturn $input.all().map(item => {\n  const r = item.json;\n  const nowIso = new Date().toISOString();\n  return { json: {\n    meta: { chat_id: r.chat_id, user_id: 0, username: r.user || 'scheduler', message_id: 0,\n      timestamp: nowIso, is_callback: false, callback_query_id: '' },\n    input: { raw_text: r.command + ' ' + r.arguments, command: r.command, arguments: r.arguments },\n    pre_assigned_mission_id: r.fired_mission_id\n  } };\n});"
+        "jsCode": "// Builds the exact shape \"Authentication & Basic Parser\" produces, so\n// Mission Builder (and everything downstream: Switch, approval, provider\n// routing, retry, logging) treats a fired schedule identically to a\n// manually-typed Telegram command. See Mission Builder's try/catch fallback.\nreturn $input.all().map(item => {\n  const r = item.json;\n  const nowIso = new Date().toISOString();\n  return { json: {\n    meta: { chat_id: r.chat_id, user_id: 0, username: r.user || 'scheduler', message_id: 0,\n      timestamp: nowIso, is_callback: false, callback_query_id: '', pre_approved: String(r.decision_level || '') === 'C' },\n    input: { raw_text: r.command + ' ' + r.arguments, command: r.command, arguments: r.arguments },\n    pre_assigned_mission_id: r.fired_mission_id\n  } };\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -5866,6 +5911,322 @@
       ],
       "id": "sched_build_synthetic_payload",
       "name": "Build Synthetic Schedule Payload"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "editMessageText",
+        "chatId": "={{ $('Resolve Approval').first().json.approval_chat_id }}",
+        "messageId": "={{ $('Resolve Approval').first().json.approval_message_id }}",
+        "text": "={{ ($('Resolve Approval').first().json.new_status === 'Approved' ? '✅ Approved' : '🚨 Rejected') + ' ' + $('Resolve Approval').first().json.target + ($('Resolve Approval').first().json.rejection_reason ? ('\\n\\nReason: ' + $('Resolve Approval').first().json.rejection_reason) : '') + '\\n\\n(buttons disabled)' }}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3104,
+        -800
+      ],
+      "id": "main-disable-approval-buttons-001",
+      "name": "Disable Approval Buttons",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "telegramApi": {
+          "id": "z3sPuhr2cXvsENuN",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "ba5fcebc-0ba2-4c50-afea-d45f0eabd89a"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "decision_engine_001",
+          "mode": "list",
+          "cachedResultName": "DevOS - Decision Engine"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "mission_id": "={{ $('Parse Schedule Request').item.json.schedule_id }}",
+            "output": "",
+            "command": "={{ $('Parse Schedule Request').item.json.command }}",
+            "arguments": "={{ $('Parse Schedule Request').item.json.arguments }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "mission_id",
+              "displayName": "mission_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "output",
+              "displayName": "output",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "command",
+              "displayName": "command",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "arguments",
+              "displayName": "arguments",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "position": [
+        1560,
+        4200
+      ],
+      "id": "sched_classify_de",
+      "name": "Classify Schedule (DE)"
+    },
+    {
+      "parameters": {
+        "jsCode": "/* SCHEDULE_APPROVAL_V1 (DevOS v0.5 Task 1). Runs the Decision Engine verdict\n   at SCHEDULE time (intent is fully known here; DE already ran with output:'').\n   Faithful shift of the same classification earlier - same intent, same\n   Level A/B/C. Stores the verdict so the fire-time filter can gate on it. */\nconst v = $json || {};\nconst s = $('Parse Schedule Request').item.json;\nconst hasVerdict = v && typeof v.decision_level === 'string';\n// Fail-safe: if schedule-time classification is unavailable, store as Approved\n// at Level A so the schedule is never stranded - the Queue Processor still\n// gates it at execution time (fail-closed there).\nconst decision_level = hasVerdict ? String(v.decision_level) : 'A';\nconst needsApproval = hasVerdict && ((v.action === 'pause') || v.needs_approval === true);\nconst approval_status = needsApproval ? 'Pending Approval' : 'Approved';\nconst decision_reason = String((hasVerdict ? v.reason : '') || (hasVerdict ? '' : 'schedule-time classification unavailable; gated at execution'));\n// Level C buttons are emitted by the Decision Engine itself; only send our own\n// for a Level-B pause (DE sends none there).\nconst needs_my_buttons = needsApproval && decision_level !== 'C';\nreturn [{ json: { ...s, approval_status, decision_level, decision_reason, needs_my_buttons } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        4200
+      ],
+      "id": "sched_plan_approval",
+      "name": "Plan Schedule Approval"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "sched-appr-need-1",
+              "leftValue": "={{ $('Plan Schedule Approval').item.json.needs_my_buttons }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2220,
+        4320
+      ],
+      "id": "sched_approval_needed_if",
+      "name": "Schedule Approval Needed?"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Plan Schedule Approval').item.json.chat_id }}",
+        "text": "={{ '\\u26A0\\uFE0F Schedule ' + $('Plan Schedule Approval').item.json.schedule_id + ' needs approval before it runs.\\n\\n' + $('Plan Schedule Approval').item.json.command + ' ' + $('Plan Schedule Approval').item.json.arguments + '\\n\\nReason: ' + $('Plan Schedule Approval').item.json.decision_reason }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Approve",
+                    "additionalFields": {
+                      "callback_data": "=/approve {{ $('Plan Schedule Approval').item.json.schedule_id }}"
+                    }
+                  },
+                  {
+                    "text": "Reject",
+                    "additionalFields": {
+                      "callback_data": "=/reject {{ $('Plan Schedule Approval').item.json.schedule_id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2440,
+        4320
+      ],
+      "id": "sched_send_approval_buttons",
+      "name": "Send Schedule Approval Buttons",
+      "credentials": {
+        "telegramApi": {
+          "id": "z3sPuhr2cXvsENuN",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "38804802-06e0-49e8-b336-83629d8b7807"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "73CeWmXiIY6ZJp7m",
+          "mode": "list",
+          "cachedResultName": "scheduled_missions"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [
+        3232,
+        3040
+      ],
+      "id": "appr_get_schedules",
+      "name": "Get Schedules For Approval"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "is-sched-appr-1",
+              "leftValue": "={{ $json.is_schedule }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3860,
+        2944
+      ],
+      "id": "appr_is_schedule_if",
+      "name": "Is Schedule Approval?"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "73CeWmXiIY6ZJp7m",
+          "mode": "list",
+          "cachedResultName": "scheduled_missions"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "schedule_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.target }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "approval_status": "={{ $json.new_status }}",
+            "decision_reason": "={{ $json.rejection_reason }}"
+          },
+          "schema": [
+            {
+              "id": "approval_status",
+              "displayName": "approval_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "decision_reason",
+              "displayName": "decision_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [
+        4080,
+        2860
+      ],
+      "id": "apply_schedule_approval",
+      "name": "Apply Schedule Approval"
     }
   ],
   "connections": {
@@ -6814,7 +7175,7 @@
       "main": [
         [
           {
-            "node": "Format Approval Reply",
+            "node": "Disable Approval Buttons",
             "type": "main",
             "index": 0
           }
@@ -7289,7 +7650,7 @@
       "main": [
         [
           {
-            "node": "Resolve Approval",
+            "node": "Get Schedules For Approval",
             "type": "main",
             "index": 0
           }
@@ -7300,7 +7661,7 @@
       "main": [
         [
           {
-            "node": "Apply Approval",
+            "node": "Is Schedule Approval?",
             "type": "main",
             "index": 0
           }
@@ -7799,7 +8160,7 @@
         ],
         [
           {
-            "node": "Insert Schedule Row",
+            "node": "Classify Schedule (DE)",
             "type": "main",
             "index": 0
           }
@@ -7811,6 +8172,11 @@
         [
           {
             "node": "Format Schedule Reply",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Schedule Approval Needed?",
             "type": "main",
             "index": 0
           }
@@ -8145,6 +8511,96 @@
           }
         ]
       ]
+    },
+    "Disable Approval Buttons": {
+      "main": [
+        [
+          {
+            "node": "Format Approval Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Schedule (DE)": {
+      "main": [
+        [
+          {
+            "node": "Plan Schedule Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Schedule Approval": {
+      "main": [
+        [
+          {
+            "node": "Insert Schedule Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Approval Needed?": {
+      "main": [
+        [
+          {
+            "node": "Send Schedule Approval Buttons",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Send Schedule Approval Buttons": {
+      "main": [
+        []
+      ]
+    },
+    "Get Schedules For Approval": {
+      "main": [
+        [
+          {
+            "node": "Resolve Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Schedule Approval?": {
+      "main": [
+        [
+          {
+            "node": "Apply Schedule Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Apply Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Schedule Approval": {
+      "main": [
+        [
+          {
+            "node": "Format Approval Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -8152,14 +8608,23 @@
     "errorWorkflow": "46XH9LVBikCVx8Pf",
     "binaryMode": "separate"
   },
-  "staticData": null,
+  "staticData": {
+    "node:Schedule Poll Trigger": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
   "meta": null,
   "nodeGroups": [],
   "pinData": {},
-  "versionId": "5433907e-9bbf-4781-a85b-f9f83779a1bc",
-  "activeVersionId": "5433907e-9bbf-4781-a85b-f9f83779a1bc",
-  "versionCounter": 148,
-  "triggerCount": 1,
+  "versionId": "697dbcf8-e184-413d-80bd-d8312987ac6e",
+  "activeVersionId": "697dbcf8-e184-413d-80bd-d8312987ac6e",
+  "versionCounter": 161,
+  "triggerCount": 2,
   "sourceWorkflowId": null,
   "shared": [
     {
@@ -8183,9 +8648,9 @@
   ],
   "tags": [],
   "activeVersion": {
-    "updatedAt": "2026-07-23T17:47:55.174Z",
-    "createdAt": "2026-07-23T17:47:55.174Z",
-    "versionId": "f174afbd-6b84-49d0-b567-6d788f1e9df2",
+    "updatedAt": "2026-08-02T21:53:46.524Z",
+    "createdAt": "2026-08-02T21:53:46.524Z",
+    "versionId": "697dbcf8-e184-413d-80bd-d8312987ac6e",
     "workflowId": "4X4WuF59NTK2rtqd",
     "nodes": [
       {
@@ -8227,7 +8692,7 @@
       },
       {
         "parameters": {
-          "jsCode": "// Get parsed details from the previous node\nconst incomingData = $('Authentication & Basic Parser').item.json;\n\n// Generate a random 6-digit Mission ID number (e.g., M-482910)\nconst randomId = Math.floor(100000 + Math.random() * 900000);\nconst missionId = `M-${randomId}`;\n\n// EXEC_PROFILE_ROUTING_V1. `ai:` is today's human-typed Telegram\n// convenience for requesting automatic execution-profile routing -\n// stripped from `arguments` here and recorded as its own column\n// (routing_mode), so the Queue Processor's routing layer never has to\n// parse text at execution time. A future AI Engine can request the same\n// behaviour directly by inserting a mission row with routing_mode='auto'\n// via the data table API - no text convention involved at all. Every\n// other prefix (git:/node:/claude:/codex:/ps:/bare) is completely\n// unaffected: routing_mode defaults to 'manual', the existing,\n// byte-identical resolution path in the Queue Processor.\nconst rawArgs = String(incomingData.input.arguments || \"\");\nlet routing_mode = \"manual\", finalArgs = rawArgs;\nif (/^\\s*ai:/i.test(rawArgs)) {\n  routing_mode = \"auto\";\n  finalArgs = rawArgs.replace(/^\\s*ai:/i, \"\").trim();\n}\n\n// Standardized Mission Object Structure\nconst mission = {\n  mission_id: missionId,\n  command: incomingData.input.command,\n  arguments: finalArgs,\n  project: \"DevelopmentOS\",\n  priority: [\"/build\", \"/deploy\"].includes(incomingData.input.command) ? \"High\" : \"Low\",\n  status: \"Running\",\n  created_at: incomingData.meta.timestamp,\n  chat_id: incomingData.meta.chat_id,\n  user: incomingData.meta.username,\n  routing_mode,\n};\n\nreturn [{ json: mission }];"
+          "jsCode": "// Get parsed details from the previous node\nlet incomingData;\ntry {\n  incomingData = $('Authentication & Basic Parser').item.json;\n} catch (e) {\n  // Fired by the Scheduling System, not a live Telegram message - see\n  // \"Build Synthetic Schedule Payload\", which produces the identical shape.\n  incomingData = $('Build Synthetic Schedule Payload').item.json;\n}\n\n// Generate a random 6-digit Mission ID number (e.g., M-482910)\nconst randomId = Math.floor(100000 + Math.random() * 900000);\nconst missionId = incomingData.pre_assigned_mission_id || `M-${randomId}`;\n\n// EXEC_PROFILE_ROUTING_V1. `ai:` is today's human-typed Telegram\n// convenience for requesting automatic execution-profile routing -\n// stripped from `arguments` here and recorded as its own column\n// (routing_mode), so the Queue Processor's routing layer never has to\n// parse text at execution time. A future AI Engine can request the same\n// behaviour directly by inserting a mission row with routing_mode='auto'\n// via the data table API - no text convention involved at all. Every\n// other prefix (git:/node:/claude:/codex:/ps:/bare) is completely\n// unaffected: routing_mode defaults to 'manual', the existing,\n// byte-identical resolution path in the Queue Processor.\nconst rawArgs = String(incomingData.input.arguments || \"\");\nlet routing_mode = \"manual\", finalArgs = rawArgs, preferred_profile = null;\nif (/^\\s*ai:/i.test(rawArgs)) {\n  routing_mode = \"auto\";\n  finalArgs = rawArgs.replace(/^\\s*ai:/i, \"\").trim();\n} else if (/^\\s*claude:/i.test(rawArgs)) {\n  /* EXEC_PROFILE_ROUTING_V2 (Task 0 provider-fallback fix, 2026-07-25). */\n  // claude:/codex: are AI-provider runners, same as ai: - route them through\n  // the execution-profile engine too so a failed provider (e.g. Claude Pro)\n  // automatically hops to the next eligible profile instead of just retrying\n  // the same one and dying (was the M-365147 failure mode). preferred_profile\n  // pins the FIRST attempt to the exact profile the operator asked for, so\n  // day-to-day behavior is unchanged until that profile actually fails.\n  // git:/node:/ps:/bare are untouched - they are local runners, not AI\n  // providers, and stay permanently manual.\n  routing_mode = \"auto\";\n  preferred_profile = \"claude-pro\";\n  finalArgs = rawArgs.replace(/^\\s*claude:/i, \"\").trim();\n} else if (/^\\s*codex:/i.test(rawArgs)) {\n  routing_mode = \"auto\";\n  preferred_profile = \"openrouter\";\n  finalArgs = rawArgs.replace(/^\\s*codex:/i, \"\").trim();\n}\n\n// Standardized Mission Object Structure\nconst mission = {\n  mission_id: missionId,\n  command: incomingData.input.command,\n  arguments: finalArgs,\n  project: \"DevelopmentOS\",\n  priority: [\"/build\", \"/deploy\"].includes(incomingData.input.command) ? \"High\" : \"Low\",\n  status: \"Running\",\n  created_at: incomingData.meta.timestamp,\n  chat_id: incomingData.meta.chat_id,\n  user: incomingData.meta.username,\n  routing_mode,\n  preferred_profile,\n};\n\nreturn [{ json: mission }];"
         },
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
@@ -9251,6 +9716,116 @@
                   ],
                   "combinator": "and"
                 }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "schedule-command",
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/schedule",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "scheduled-list",
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/scheduled",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "unschedule-command",
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/unschedule",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "reschedule-command",
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/reschedule",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "postpone-command",
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/postpone",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
               }
             ]
           },
@@ -9295,7 +9870,7 @@
       },
       {
         "parameters": {
-          "jsCode": "const mission = $('Mission Builder').item.json;\n\n// TAP_HELP_V2 — plain text on purpose. NO Markdown, NO backticks.\n// A bare \"/command\" at a word boundary is auto-linkified by Telegram into a blue,\n// tappable command that re-enters the Switch. A backtick before a command breaks\n// that entity boundary, so commands must never be wrapped.\n// Note: /build, /create, /audit, /deploy and /direct are the code-execution\n// commands. They run real work on your machine via the Host Agent.\nconst text = [\n  '🎛 DevelopmentOS Operator Console',\n  'Tap any blue command to run it.',\n  '',\n  '▸ STATUS & MONITORING',\n  '/status — system status',\n  '/health — health check',\n  '/runners — runner dashboard (latency, success rate, queue)',\n  '/queue — queue depth and ages',\n  '/missions — active missions',\n  '/history — past missions (add an id, or text to search)',\n  '/logs — recent errors',\n  '/memory — session memory',\n  '/report — engineering report',\n  '/cost — cost and compute usage',\n  '/time — current time (UTC+6)',\n  '',\n  '▸ RUNNING WORK',\n  '/build — execute a mission (git:/node:/claude:/ps: prefixes)',\n  '   ai: <task> routes automatically across execution profiles',\n  '   (priority, health, cooldown, time-window - no runner to pick)',\n  '/templates — list templates (run one: /templates run <id>)',\n  '/testrun — prove the execution path end-to-end',\n  '/testrunners — probe every runner',\n  '/ask — ask the reasoning model (add your question)',\n  '',\n  '▸ OPERATOR BRIDGE',\n  '/reply — answer a mission that is waiting on you',\n  '   /reply M-123456 <your answer>',\n  '   Claude/Codex can pause mid-mission to ask a question.',\n  '   The mission waits in WaitingForOperator until you reply.',\n  '',\n  '▸ MANUAL OVERRIDE',\n  '/direct — launch a runner WITHOUT the path restriction',\n  '   /direct claude: <prompt>   (runs anywhere you point it)',\n  '   /direct codex: <prompt>',\n  '   /direct codemef: <prompt>',\n  '   Use only when you intentionally want DevOS to skip allowedRoot.',\n  '',\n  '▸ CONTROLLING THE QUEUE',\n  '/pause — stop the whole queue',\n  '/resume — start the whole queue',\n  '/approve — approve a gated mission (add an id)',\n  '/reject — reject a gated mission (add an id)',\n  '/retry — re-queue a failed mission (add an id)',\n  '/abort — cancel a mission (add an id)',\n  '',\n  '▸ CONFIGURATION',\n  '/settings — central config dashboard (start here)',\n  '/provider — pick the active provider (registry-backed)',\n  '/model — pick the reasoning model',\n  '/models — model registry',\n  '/projects — project registry (add an id for detail)',\n  '/jobs — scheduled jobs',\n  '',\n  '▸ NOTES & CHECKPOINTS',\n  '/idea — capture an idea (add the text)',\n  '/ideas — list ideas',\n  '/checkpoint — save a checkpoint (add a label)',\n  '/checkpoints — list checkpoints',\n  '',\n  '▸ BASICS',\n  '/start — welcome',\n  '/ping — liveness check',\n  '/help — this list',\n  '',\n  'All times are Asia/Dhaka (UTC+6), 24h.',\n].join('\\n');\n\nreturn [{ json: { ...mission, response: text } }];\n"
+          "jsCode": "const mission = $('Mission Builder').item.json;\n\n// TAP_HELP_V3 — plain text on purpose. NO Markdown, NO backticks. A bare\n// \"/command\" at a word boundary is auto-linkified by Telegram into a blue,\n// tappable command that re-enters the Switch. A backtick before a command\n// breaks that entity boundary, so commands must never be wrapped.\n//\n// /help <command> shows a detailed page (Purpose/Syntax/Examples/Notes/\n// Related) for that command instead of the full menu. Unknown names fall\n// back to the menu with a note, never an error.\n\nconst PAGES = {\n  schedule: {\n    purpose: 'Queue any command to run later instead of right now - relative or absolute time, Asia/Dhaka.',\n    syntax: [\n      '/schedule <when> <command>',\n      '  <when> is one of:',\n      '    30m / 2h / 1d          (relative to now)',\n      '    tomorrow HH:MM         (Asia/Dhaka wall clock)',\n      '    YYYY-MM-DD HH:MM       (Asia/Dhaka wall clock)',\n      '  <command> is any full command, exactly as you would type it live.'\n    ],\n    examples: [\n      '/schedule 2h /build ai: continue mission 019',\n      '/schedule tomorrow 09:00 /build git: status',\n      '/schedule 2026-08-01 14:30 /build ai: daily report'\n    ],\n    notes: [\n      'Fires exactly as if you had typed the command yourself at that moment - same approval gate, same provider routing, same retry logic, same mission history. It shows up in /missions and /history like any other mission once it fires.',\n      'Survives a Host Agent restart AND an n8n restart - the schedule lives in a Data Table, not in memory, and a Schedule Trigger checks for due items every minute.',\n      'Duplicate protection: scheduling the identical command for the identical time twice is rejected with the existing schedule id.',\n      'Recurring schedules are not supported yet - /schedule is one-time only. For recurring automation see /jobs.'\n    ],\n    related: ['scheduled', 'reschedule', 'postpone', 'unschedule']\n  },\n  scheduled: {\n    purpose: 'List every pending schedule (and a few recent fired/cancelled ones for context).',\n    syntax: ['/scheduled'],\n    examples: ['/scheduled'],\n    notes: ['Pending items are sorted soonest-first, shown in Asia/Dhaka time.'],\n    related: ['schedule', 'reschedule', 'postpone', 'unschedule']\n  },\n  unschedule: {\n    purpose: 'Cancel a pending schedule before it fires.',\n    syntax: ['/unschedule <schedule id>'],\n    examples: ['/unschedule S-123456'],\n    notes: ['Only affects schedules still Pending - already-fired or already-cancelled ones are left alone and reported as such, not silently ignored.'],\n    related: ['schedule', 'scheduled', 'reschedule', 'postpone']\n  },\n  reschedule: {\n    purpose: 'Change a pending schedule to a NEW time, computed from now (same time syntax as /schedule).',\n    syntax: ['/reschedule <schedule id> <new time>'],\n    examples: ['/reschedule M-123456 2h', '/reschedule S-123456 tomorrow 09:00'],\n    notes: ['Sets an absolute new fire time from now. To nudge the existing time instead of replacing it, use /postpone.'],\n    related: ['postpone', 'schedule', 'scheduled', 'unschedule']\n  },\n  postpone: {\n    purpose: 'Push a pending schedule\\'s existing fire time back by a relative amount.',\n    syntax: ['/postpone <schedule id> <relative offset>', '  offset is m/h/d only - no absolute times here, use /reschedule for that.'],\n    examples: ['/postpone M-123456 30m', '/postpone S-123456 1h'],\n    notes: ['Adds the offset to whatever time it is CURRENTLY set to, not to now - repeatable nudges compound correctly.'],\n    related: ['reschedule', 'schedule', 'scheduled', 'unschedule']\n  },\n  provider: {\n    purpose: 'Vendor-level registry (Anthropic, OpenRouter, OpenAI, ...) - pick which one is \"active\" for features that read a single preferred vendor.',\n    syntax: [\n      '/provider                 list + inline picker',\n      '/provider list            plain listing, no picker',\n      '/provider set <name>      switch the active vendor',\n      '/provider health          condensed health/latency view',\n      '/provider test [name]     real Host Agent reachability check'\n    ],\n    examples: ['/provider', '/provider set OpenRouter', '/provider test Anthropic'],\n    notes: [\n      'This is NOT the same as /profile. /provider is a single manually-read preference (settings.provider); it does not control how missions actually get routed to a runner - that is /profile.',\n      '/provider test proves the shared execution backend is reachable; it does not probe each vendor\\'s own API individually.'\n    ],\n    related: ['profile', 'profiles', 'model']\n  },\n  profile: {\n    purpose: 'CRUD for execution profiles - the launch-profile-level table (runner+model+priority+health) that \"DevOS - Queue Processor\" actually reads to route missions automatically.',\n    syntax: [\n      '/profiles                                     list all profiles',\n      '/profile add provider=X runner=Y model=Z ...  add one',\n      '/profile edit <name> field=value ...          edit runner/model/priority/enabled/notes',\n      '/profile enable <name>  /profile disable <name>',\n      '/profile priority <name> <n>',\n      '/profile remove <name>                        soft delete (enabled=false, health=deleted)',\n      '/profile test <name>                          honest stub - no backend endpoint exists yet'\n    ],\n    examples: ['/profiles', '/profile add provider=CodeMeF runner=codex model=gpt-4-turbo priority=25', '/profile priority CodeMeF 10'],\n    notes: [\n      'A profile is identified by its provider column value, which is NOT guaranteed unique - if a name matches more than one row, commands refuse to guess rather than acting on the wrong one.',\n      'Changes here directly affect live, automatic mission routing (unlike /provider).'\n    ],\n    related: ['profiles', 'provider', 'fallbacks']\n  },\n  fallbacks: {\n    purpose: 'Not a standalone command - this explains how automatic routing/fallback actually works in this system.',\n    syntax: ['(no /fallback command exists - use /profiles and /profile priority instead)'],\n    examples: ['/profiles', '/profile priority CodeMeF 5'],\n    notes: [\n      '\"DevOS - Queue Processor\" routes any mission created with routing_mode=auto (the ai: prefix on /build) by reading execution_profiles: enabled rows only, skipping ones in cooldown or outside their time window, tried in priority order (lower number first).',\n      'Lower /profile priority = tried earlier. Disabling a profile (/profile disable) removes it from the chain entirely without deleting it.',\n      'This is real, live routing behavior, not a display-only preview.'\n    ],\n    related: ['profile', 'profiles', 'provider']\n  },\n  build: {\n    purpose: 'Queue a mission for real execution via the Host Agent.',\n    syntax: [\n      '/build <prefix>: <task>',\n      '  prefixes: git: node: claude: codex: ps:',\n      '  ai: <task>   automatic execution-profile routing instead of a fixed runner'\n    ],\n    examples: ['/build git: status', '/build ai: continue mission 019', '/build claude: refactor the parser'],\n    notes: [\n      '/create /deploy /audit share identical behavior to /build - only the label differs.',\n      'Goes through the same approval gate, retry, and logging as every other mission.'\n    ],\n    related: ['direct', 'schedule', 'profile', 'approve']\n  },\n  direct: {\n    purpose: 'Manual operator override - launch a runner WITHOUT the allowedRoot path restriction.',\n    syntax: ['/direct <runner>: <prompt>', '  runners: claude: claude-pro: codemef: codex:'],\n    examples: ['/direct claude: <prompt>', '/direct codex: <prompt>'],\n    notes: [\n      'Never routed through automatic execution-profile selection, even if you write ai: - this is an explicit, permanent manual pin.',\n      'Use only when you intentionally want DevOS to skip its normal path restriction.'\n    ],\n    related: ['build', 'profile']\n  },\n  reply: {\n    purpose: 'Answer a mission that has paused mid-run to ask you something (the Operator Bridge).',\n    syntax: ['/reply <mission id> <your answer>'],\n    examples: ['/reply M-123456 yes, use the existing schema'],\n    notes: [\n      'Only works on a mission whose status is exactly WaitingForOperator - answering anything else is rejected outright (the same re-execution hole /approve is hardened against).',\n      'Use /missions to see what is currently waiting on you.'\n    ],\n    related: ['missions', 'approve']\n  },\n  settings: {\n    purpose: 'Central, read-only operator dashboard - active provider/model/queue state at a glance, with buttons that route to the real setter commands.',\n    syntax: ['/settings'],\n    examples: ['/settings'],\n    notes: ['Deliberately has no settings of its own to avoid duplicating logic that already exists elsewhere - every value shown is set by another command.'],\n    related: ['provider', 'model', 'profiles']\n  }\n};\n\nfunction renderPage(name, page) {\n  const lines = ['\\ud83d\\udcd6 /' + name, '', 'Purpose', page.purpose, ''];\n  lines.push('Syntax'); lines.push(...page.syntax); lines.push('');\n  lines.push('Examples'); lines.push(...page.examples); lines.push('');\n  lines.push('Notes'); lines.push(...page.notes); lines.push('');\n  lines.push('Related'); lines.push(page.related.map(r => '/' + r).join('  '));\n  return lines.join('\\n');\n}\n\nconst args = String(mission.arguments || '').trim();\nif (args) {\n  const key = args.split(/\\s+/)[0].replace(/^\\//, '').toLowerCase();\n  const page = PAGES[key];\n  const text = page\n    ? renderPage(key, page)\n    : 'No detailed help page for \"' + key + '\" yet.\\n\\nUse /help for the full command menu.';\n  return [{ json: { ...mission, response: text } }];\n}\n\nconst text = [\n  '\\ud83c\\udf9b DevelopmentOS Operator Console',\n  'Tap any blue command to run it. Add a command name to /help for details (e.g. /help schedule).',\n  '',\n  '\\u25b8 \\ud83d\\udcca SYSTEM',\n  '/status \\u2014 system status',\n  '/health \\u2014 health check',\n  '/runners \\u2014 runner dashboard (latency, success rate, queue)',\n  '/queue \\u2014 queue depth and ages',\n  '/missions \\u2014 active missions',\n  '/history \\u2014 past missions (add an id, or text to search)',\n  '/logs \\u2014 recent errors',\n  '/memory \\u2014 session memory',\n  '/report \\u2014 engineering report',\n  '/cost \\u2014 cost and compute usage',\n  '/time \\u2014 current time (UTC+6)',\n  '',\n  '\\u25b8 \\u2699\\ufe0f EXECUTION',\n  '/build \\u2014 execute a mission (git:/node:/claude:/ps:, or ai: for automatic routing)',\n  '/templates \\u2014 list templates (run one: /templates run <id>)',\n  '/testrun \\u2014 prove the execution path end-to-end',\n  '/testrunners \\u2014 probe every runner',\n  '/ask \\u2014 ask the reasoning model',\n  '/direct \\u2014 launch a runner without the path restriction (manual override)',\n  '',\n  '\\u25b8 \\ud83e\\udded AI ROUTING',\n  '/provider \\u2014 pick the active vendor (registry-backed)',\n  '/profile \\u2014 manage execution profiles (add/edit/enable/disable/priority)',\n  '/profiles \\u2014 list execution profiles and their routing priority',\n  '/model \\u2014 pick the reasoning model',\n  '/models \\u2014 model registry',\n  '',\n  '\\u25b8 \\u23f1\\ufe0f SCHEDULER',\n  '/schedule \\u2014 queue a command to run later (/help schedule for time formats)',\n  '/scheduled \\u2014 list pending schedules',\n  '/reschedule \\u2014 move a schedule to a new time',\n  '/postpone \\u2014 push a schedule back by a relative amount',\n  '/unschedule \\u2014 cancel a pending schedule',\n  '',\n  '\\u25b8 \\ud83c\\udfae OPERATOR',\n  '/reply \\u2014 answer a mission waiting on you',\n  '/pause \\u2014 stop the whole queue',\n  '/resume \\u2014 start the whole queue',\n  '/approve \\u2014 approve a gated mission (add an id)',\n  '/reject \\u2014 reject a gated mission (add an id)',\n  '/retry \\u2014 re-queue a failed mission (add an id)',\n  '/abort \\u2014 cancel a mission (add an id)',\n  '',\n  '\\u25b8 \\ud83d\\udd27 CONFIGURATION',\n  '/settings \\u2014 central config dashboard (start here)',\n  '/projects \\u2014 project registry (add an id for detail)',\n  '/jobs \\u2014 recurring scheduled jobs (one-time? use /schedule instead)',\n  '',\n  '\\u25b8 \\ud83d\\udcdd NOTES',\n  '/idea \\u2014 capture an idea (add the text)',\n  '/ideas \\u2014 list ideas',\n  '/checkpoint \\u2014 save a checkpoint (add a label)',\n  '/checkpoints \\u2014 list checkpoints',\n  '',\n  '\\u25b8 \\ud83d\\udd30 BASICS',\n  '/start \\u2014 welcome',\n  '/ping \\u2014 liveness check',\n  '/help \\u2014 this menu (add a command for details)',\n  '',\n  'All times are Asia/Dhaka (UTC+6), 24h.',\n].join('\\n');\n\nreturn [{ json: { ...mission, response: text } }];"
         },
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
@@ -9443,7 +10018,7 @@
       },
       {
         "parameters": {
-          "jsCode": "// QUEUE_MISSION_FIX_V1\nconst mission = $input.item.json;\nconst args = mission.arguments || \"\";\nconst depMatch = args.match(/after:(M-\\d+)/);\nconst depends_on = depMatch ? depMatch[1] : \"\";\nconst queued_at = new Date().toISOString();\nconst response = `Mission Queued\\n\\nYour ${mission.command} mission has been added to the queue.${depends_on ? `\\nWaiting on: ${depends_on}` : \"\"}\\nUse /queue to check position.`;\nreturn [{ json: { ...mission, status: \"Queued\", queued_at, depends_on, retry_count: 0, response } }];"
+          "jsCode": "// QUEUE_MISSION_FIX_V1\nconst mission = $input.item.json;\nconst args = mission.arguments || \"\";\nconst depMatch = args.match(/after:(M-\\d+)/);\nconst depends_on = depMatch ? depMatch[1] : \"\";\nconst queued_at = new Date().toISOString();\nconst response = `Mission Queued\\n\\nYour ${mission.command} mission has been added to the queue.${depends_on ? `\\nWaiting on: ${depends_on}` : \"\"}\\nUse /queue to check position.`;\nconst _preApproved = (() => { try { return $('Build Synthetic Schedule Payload').item.json.meta.pre_approved === true; } catch (e) { return false; } })();\nreturn [{ json: { ...mission, status: (_preApproved ? \"Approved\" : \"Queued\"), queued_at, depends_on, retry_count: 0, response } }];"
         },
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
@@ -10655,7 +11230,7 @@
       },
       {
         "parameters": {
-          "jsCode": "// A tap sends \"/approve M-123\" | \"/reject M-123\"; typing works identically.\n//\n// SAFETY: the old version validated only that the id LOOKED like a mission id.\n// It never checked the mission's CURRENT state, so tapping a stale Approve\n// button — one left in the chat history from a prompt that was already handled,\n// or a duplicate prompt — flipped a Completed/Failed/Rejected mission back to\n// `Approved`, and the queue then executed its command AGAIN. For a destructive\n// mission (there is a real `rm -rf testfolder` prompt sitting in this chat's\n// history) that is a re-execution hole, not just noise.\n//\n// Approval is now only legal as a transition OUT OF `Pending Approval`.\nconst mission = $('Mission Builder').item.json;\nconst target = String(mission.arguments || '').trim().split(/\\s+/)[0];\nconst approve = mission.command === '/approve';\nconst verb = approve ? 'Approve' : 'Reject';\n\nif (!target || !/^M-\\d+$/i.test(target)) {\n  return [{ json: { ok: 'no', target: null,\n    response: 'Usage: ' + mission.command + ' M-123456\\n\\nNo valid mission id given.' } }];\n}\n\nconst rows = $input.all().map(i => i.json).filter(r => r && r.mission_id);\nconst row = rows.find(r => String(r.mission_id).toUpperCase() === target.toUpperCase());\n\nif (!row) {\n  return [{ json: { ok: 'no', target,\n    response: '⚠️ Mission `' + target + '` does not exist.\\n\\n'\n      + 'It may have been removed. Nothing was changed.' } }];\n}\n\nconst status = String(row.status || '');\n\nif (status !== 'Pending Approval') {\n  const already = /^(Completed|Failed|Rejected|Cancelled)$/.test(status);\n  return [{ json: { ok: 'no', target,\n    response: '⚠️ `' + target + '` is *' + status + '* — it is not awaiting approval, so '\n      + verb.toLowerCase() + ' does nothing.\\n\\n'\n      + (already\n        ? 'This mission already finished. You are most likely tapping an old button from earlier '\n          + 'in the chat — re-approving it would have re-run `'\n          + String(row.arguments || row.command || '').slice(0, 80) + '`.\\n\\n'\n          + 'Nothing was changed. Use /missions to see what is actually waiting.'\n        : 'Nothing was changed. Use /missions to see what is actually waiting.') } }];\n}\n\nreturn [{ json: {\n  ok: 'yes',\n  target,\n  new_status: approve ? 'Approved' : 'Rejected',\n  response: approve\n    ? '✅ Approved `' + target + '`\\n\\n`' + String(row.arguments || row.command || '').slice(0, 120)\n      + '`\\n\\nIt runs on the next tick (~60s). Approval is single-use.'\n    : '🚫 Rejected `' + target + '`\\n\\nIt will not run.',\n} }];"
+          "jsCode": "// A tap sends \"/approve M-123\" | \"/reject M-123\" | \"/approve S-123\" | \"/reject S-123\".\n// v0.5 Task 1: S- ids approve a pending SCHEDULE (scheduled_missions); M- ids\n// approve a pending MISSION (missions) exactly as before. Approval is only ever\n// legal as a transition OUT OF 'Pending Approval' (stale-button re-exec guard).\nconst mission = $('Mission Builder').item.json;\nconst rawArgs = String(mission.arguments || '').trim();\nconst argMatch = rawArgs.match(/^(\\S+)\\s*([\\s\\S]*)$/);\nconst target = argMatch ? argMatch[1] : '';\nconst rejectReasonInput = argMatch ? argMatch[2].trim() : '';\nconst approve = mission.command === '/approve';\nconst verb = approve ? 'Approve' : 'Reject';\nconst isMission = /^M-\\d+$/i.test(target);\nconst isSchedule = /^S-\\d+$/i.test(target);\nif (!target || (!isMission && !isSchedule)) {\n  return [{ json: { ok: 'no', target: null,\n    response: 'Usage: ' + mission.command + ' M-123456  (or S-123456 for a schedule)\\n\\nNo valid id given.' } }];\n}\nif (isSchedule) {\n  let schedules = [];\n  try { schedules = $('Get Schedules For Approval').all().map(i => i.json).filter(r => r && r.schedule_id); } catch (e) { schedules = []; }\n  const row = schedules.find(r => String(r.schedule_id).toUpperCase() === target.toUpperCase());\n  if (!row) {\n    return [{ json: { ok: 'no', target,\n      response: '\\u26A0\\uFE0F Schedule `' + target + '` does not exist. Nothing was changed.' } }];\n  }\n  const ap = String(row.approval_status || '');\n  if (ap !== 'Pending Approval') {\n    return [{ json: { ok: 'no', target,\n      response: '\\u26A0\\uFE0F `' + target + '` is *' + (ap || 'not pending') + '* \\u2014 it is not awaiting approval, so ' + verb.toLowerCase() + ' does nothing.\\n\\nNothing was changed.' } }];\n  }\n  return [{ json: {\n    ok: 'yes', target, is_schedule: true,\n    new_status: approve ? 'Approved' : 'Rejected',\n    rejection_reason: approve ? '' : rejectReasonInput,\n    response: approve\n      ? '\\u2705 Approved schedule `' + target + '`\\n\\n`' + String(row.command || '') + ' ' + String(row.arguments || '').slice(0, 100) + '`\\n\\nIt will run at its scheduled time.'\n      : '\\uD83D\\uDEAB Rejected schedule `' + target + '`' + (rejectReasonInput ? '\\n\\nReason: ' + rejectReasonInput : '') + '\\n\\nIt will not run.',\n  } }];\n}\n// ----- mission (M-) path: behavior unchanged -----\nlet rows = [];\ntry { rows = $('Get Missions For Approval').all().map(i => i.json).filter(r => r && r.mission_id); } catch (e) { rows = []; }\nconst row = rows.find(r => String(r.mission_id).toUpperCase() === target.toUpperCase());\nif (!row) {\n  return [{ json: { ok: 'no', target,\n    response: '\\u26A0\\uFE0F Mission `' + target + '` does not exist.\\n\\nIt may have been removed. Nothing was changed.' } }];\n}\nconst status = String(row.status || '');\nif (status !== 'Pending Approval') {\n  const already = /^(Completed|Failed|Rejected|Cancelled)$/.test(status);\n  return [{ json: { ok: 'no', target,\n    response: '\\u26A0\\uFE0F `' + target + '` is *' + status + '* \\u2014 it is not awaiting approval, so ' + verb.toLowerCase() + ' does nothing.\\n\\n'\n      + (already ? 'This mission already finished. You are most likely tapping an old button from earlier in the chat \\u2014 re-approving it would have re-run `' + String(row.arguments || row.command || '').slice(0, 80) + '`.\\n\\nNothing was changed. Use /missions to see what is actually waiting.' : 'Nothing was changed. Use /missions to see what is actually waiting.') } }];\n}\nreturn [{ json: {\n  ok: 'yes', target, is_schedule: false,\n  new_status: approve ? 'Approved' : 'Rejected',\n  rejection_reason: approve ? '' : rejectReasonInput,\n  approval_message_id: row.approval_message_id || '',\n  approval_chat_id: row.chat_id,\n  response: approve\n    ? '\\u2705 Approved `' + target + '`\\n\\n`' + String(row.arguments || row.command || '').slice(0, 120) + '`\\n\\nIt runs on the next tick (~60s). Approval is single-use.'\n    : '\\uD83D\\uDEAB Rejected `' + target + '`' + (rejectReasonInput ? '\\n\\nReason: ' + rejectReasonInput : '') + '\\n\\nIt will not run.',\n} }];"
         },
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
@@ -10687,7 +11262,8 @@
           "columns": {
             "mappingMode": "defineBelow",
             "value": {
-              "status": "={{ $json.new_status }}"
+              "status": "={{ $json.new_status }}",
+              "rejection_reason": "={{ $json.rejection_reason }}"
             },
             "matchingColumns": [
               "mission_id"
@@ -10696,6 +11272,16 @@
               {
                 "id": "status",
                 "displayName": "status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "rejection_reason",
+                "displayName": "rejection_reason",
                 "required": false,
                 "defaultMatch": false,
                 "display": true,
@@ -12749,11 +13335,12 @@
           3900
         ],
         "id": "profile_get_row",
-        "name": "Get Profile Row"
+        "name": "Get Profile Row",
+        "alwaysOutputData": true
       },
       {
         "parameters": {
-          "jsCode": "const cmd = $('Parse Profile Command').first().json;\nconst rows = $input.all().map(i => i.json);\nconst mission = $('Mission Builder').item.json;\n\nif (rows.length === 0) {\n  return [{ json: { ...mission, skip: true, response: `Profile not found: ${cmd.target}\\n\\nUse /profiles to see registered provider names.` } }];\n}\nif (rows.length > 1) {\n  return [{ json: { ...mission, skip: true, response: `Ambiguous provider: ${cmd.target} matches ${rows.length} profiles.\\n\\nProvider names are not unique per-profile yet - inspect execution_profiles directly, or use /profiles to see all rows.` } }];\n}\n\nconst row = rows[0];\nconst out = {\n  provider: row.provider, enabled: row.enabled, priority: row.priority,\n  health: row.health, runner: row.runner, model: row.model, notes: row.notes\n};\n\nlet summary = '';\nif (cmd.action === 'enable') { out.enabled = true; summary = 'enabled'; }\nelse if (cmd.action === 'disable') { out.enabled = false; summary = 'disabled'; }\nelse if (cmd.action === 'remove') { out.enabled = false; out.health = 'deleted'; summary = 'removed (soft-deleted: enabled=false, health=deleted)'; }\nelse if (cmd.action === 'priority') {\n  if (cmd.priority == null) {\n    return [{ json: { ...mission, skip: true, response: 'Usage: /profile priority <provider> <integer>' } }];\n  }\n  out.priority = cmd.priority;\n  summary = `priority set to ${cmd.priority}`;\n} else if (cmd.action === 'edit') {\n  const f = cmd.fields || {};\n  const unsupported = Object.keys(f).filter(k => !['runner','model','priority','enabled','notes'].includes(k));\n  if (f.runner) out.runner = f.runner;\n  if (f.model) out.model = f.model;\n  if (f.priority) out.priority = parseInt(f.priority, 10);\n  if (f.enabled) out.enabled = String(f.enabled).toLowerCase() !== 'no';\n  if (f.notes) out.notes = f.notes;\n  summary = `updated (${Object.keys(f).join(', ') || 'no fields given'})` +\n    (unsupported.length ? `\\n\\nNote: fields not supported by current schema, ignored: ${unsupported.join(', ')} (base_url/api_key are not columns on execution_profiles yet)` : '');\n}\n\nreturn [{ json: { ...mission, skip: false, ...out, summary } }];"
+          "jsCode": "const cmd = $('Parse Profile Command').first().json;\n// ALWAYS_OUTPUT_DATA_FIX_V1 (v0.4 stabilization, 2026-07-25). Get Profile Row\n// now has alwaysOutputData:true so a zero-match lookup still reaches this\n// node (previously: zero items in meant n8n never ran this node at all, so\n// the not-found reply below never fired and the mission stayed stuck in\n// Running forever - see M-824532). The placeholder item that produces has\n// no real columns, so it's filtered out here rather than counted as a row.\nconst rows = $input.all().map(i => i.json).filter(r => r && r.provider);\nconst mission = $('Mission Builder').item.json;\n\nif (rows.length === 0) {\n  return [{ json: { ...mission, skip: true, response: `Profile not found: ${cmd.target}\\n\\nUse /profiles to see registered provider names.` } }];\n}\nif (rows.length > 1) {\n  return [{ json: { ...mission, skip: true, response: `Ambiguous provider: ${cmd.target} matches ${rows.length} profiles.\\n\\nProvider names are not unique per-profile yet - inspect execution_profiles directly, or use /profiles to see all rows.` } }];\n}\n\nconst row = rows[0];\nconst out = {\n  provider: row.provider, enabled: row.enabled, priority: row.priority,\n  health: row.health, runner: row.runner, model: row.model, notes: row.notes\n};\n\nlet summary = '';\nif (cmd.action === 'enable') { out.enabled = true; summary = 'enabled'; }\nelse if (cmd.action === 'disable') { out.enabled = false; summary = 'disabled'; }\nelse if (cmd.action === 'remove') { out.enabled = false; out.health = 'deleted'; summary = 'removed (soft-deleted: enabled=false, health=deleted)'; }\nelse if (cmd.action === 'priority') {\n  if (cmd.priority == null) {\n    return [{ json: { ...mission, skip: true, response: 'Usage: /profile priority <provider> <integer>' } }];\n  }\n  out.priority = cmd.priority;\n  summary = `priority set to ${cmd.priority}`;\n} else if (cmd.action === 'edit') {\n  const f = cmd.fields || {};\n  const unsupported = Object.keys(f).filter(k => !['runner','model','priority','enabled','notes'].includes(k));\n  if (f.runner) out.runner = f.runner;\n  if (f.model) out.model = f.model;\n  if (f.priority) out.priority = parseInt(f.priority, 10);\n  if (f.enabled) out.enabled = String(f.enabled).toLowerCase() !== 'no';\n  if (f.notes) out.notes = f.notes;\n  summary = `updated (${Object.keys(f).join(', ') || 'no fields given'})` +\n    (unsupported.length ? `\\n\\nNote: fields not supported by current schema, ignored: ${unsupported.join(', ')} (base_url/api_key are not columns on execution_profiles yet)` : '');\n}\n\nreturn [{ json: { ...mission, skip: false, ...out, summary } }];"
         },
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
@@ -13002,6 +13589,1290 @@
         ],
         "id": "provider_test_format",
         "name": "Format Provider Test Reply"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "chat_id",
+                "condition": "eq",
+                "keyValue": "={{ $('Mission Builder').item.json.chat_id }}"
+              },
+              {
+                "keyName": "status",
+                "condition": "eq",
+                "keyValue": "Pending"
+              }
+            ]
+          },
+          "returnAll": true,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1120,
+          4200
+        ],
+        "id": "sched_get_dup_check",
+        "name": "Get Schedules For Dup Check",
+        "alwaysOutputData": true
+      },
+      {
+        "parameters": {
+          "jsCode": "// Returns { ok, whenISO, error }. \"now\" (real UTC) is the reference point for\n// relative offsets; absolute/tomorrow forms are interpreted as Asia/Dhaka\n// (UTC+6) wall-clock and converted to a real UTC instant (Dhaka - 6h = UTC).\nfunction parseTimeSpec(str, nowMs) {\n  const s = String(str || '').trim();\n  const now = nowMs != null ? nowMs : Date.now();\n\n  // relative: 30m / 2h / 1d\n  // TIME_PARSER_DECIMAL_HOURS_V1 (2026-07-25). Accepts an optional decimal\n  // fraction on the numeric token (1.5h, 0.5h, 2.25h, ...) for every unit -\n  // integers (30m, 2h, 1d, 90m, 120m) parse byte-identically to before.\n  // Result is rounded to the nearest exact minute so a decimal-hour spec\n  // (e.g. 1.8h) always lands on a whole-minute boundary, never a fractional\n  // millisecond one.\n  let m = s.match(/^(\\d+(?:\\.\\d+)?)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b\\s*([\\s\\S]*)$/i);\n  if (m) {\n    const n = parseFloat(m[1]);\n    const unit = m[2].toLowerCase();\n    const restText = m[3];\n    let ms;\n    if (unit[0] === 'm') ms = n * 60000;\n    else if (unit[0] === 'h') ms = n * 3600000;\n    else ms = n * 86400000;\n    ms = Math.round(ms / 60000) * 60000;\n    return { ok: true, whenMs: now + ms, rest: restText };\n  }\n\n  // absolute: 2026-08-01 14:30 <rest>  (Dhaka wall-clock)\n  m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})\\s*([\\s\\S]*)$/);\n  if (m) {\n    const [, y, mo, d, hh, mi, restText] = m;\n    const asIfUtc = Date.UTC(+y, +mo - 1, +d, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  // \"tomorrow HH:MM <rest>\" (Dhaka wall-clock)\n  m = s.match(/^tomorrow\\s+(\\d{1,2}):(\\d{2})\\s*([\\s\\S]*)$/i);\n  if (m) {\n    const [, hh, mi, restText] = m;\n    const dhakaNow = new Date(now + 6 * 3600000);\n    const y = dhakaNow.getUTCFullYear(), mo = dhakaNow.getUTCMonth(), d = dhakaNow.getUTCDate();\n    const asIfUtc = Date.UTC(y, mo, d + 1, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  return { ok: false, error: 'Unrecognized time format. Use 30m / 2h / 1d, \"YYYY-MM-DD HH:MM\", or \"tomorrow HH:MM\".' };\n}\nfunction fmtDhaka(iso) {\n  const t = Date.parse(iso);\n  if (!Number.isFinite(t)) return '(unknown)';\n  const d = new Date(t + 6 * 3600000);\n  const p2 = n => String(n).padStart(2, '0');\n  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];\n  const MONS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n  const dd = d.getUTCDate();\n  return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ', ' + DAYS[d.getUTCDay()] + ' '\n    + dd + ' ' + MONS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();\n}\n\nconst mission = $('Mission Builder').item.json;\nconst raw = String(mission.arguments || '').trim();\nconst existing = $input.all().map(i => i.json);\n\nif (!raw) {\n  return [{ json: { skip: true, response: 'Usage: /schedule <when> <command>\\n\\nExamples:\\n/schedule 30m /build ai: continue\\n/schedule tomorrow 09:00 /build git: status\\n/schedule 2026-08-01 14:30 /build ai: daily report\\n\\nSee /help schedule for details.' } }];\n}\n\nconsole.log('[schedule-parser] exact raw received (len=' + raw.length + ', newlines=' + ((raw.match(/\\n/g) || []).length) + '): ' + JSON.stringify(raw));\n\nconst parsed = parseTimeSpec(raw);\nif (!parsed.ok) {\n  return [{ json: { skip: true, response: 'Schedule failed\\n\\n' + parsed.error } }];\n}\n\nconst rest = String(parsed.rest || '').trim();\nif (!rest.startsWith('/')) {\n  return [{ json: { skip: true, response: 'Schedule failed\\n\\nThe scheduled text must start with a command, e.g.:\\n/schedule 2h /build ai: continue' } }];\n}\nconst sp = rest.indexOf(' ');\nconst innerCommand = sp === -1 ? rest : rest.slice(0, sp);\nconst innerArguments = sp === -1 ? '' : rest.slice(sp + 1).trim();\n\nconst now = Date.now();\nif (parsed.whenMs <= now) {\n  return [{ json: { skip: true, response: 'Schedule failed\\n\\nThat time is in the past. Pick a future time.' } }];\n}\nconst scheduledAtISO = new Date(parsed.whenMs).toISOString();\n\nconst DUP_TOLERANCE_MS = 60000; // catches a genuine double-submit (e.g. Telegram retry) even though scheduled_at is computed fresh each call and will not match to the millisecond\nconst dup = existing.find(r => r.command === innerCommand && r.arguments === innerArguments && Math.abs(Date.parse(r.scheduled_at) - parsed.whenMs) <= DUP_TOLERANCE_MS);\nif (dup) {\n  return [{ json: { skip: true, response: 'Already scheduled\\n\\n' + dup.schedule_id + ' runs the identical command at the identical time.\\n\\nUse /scheduled to see it, or /reschedule ' + dup.schedule_id + ' <new time> to move it.' } }];\n}\n\nconst scheduleId = 'S-' + Math.floor(100000 + Math.random() * 900000);\nreturn [{ json: {\n  skip: false, schedule_id: scheduleId, command: innerCommand, arguments: innerArguments, arg_value: innerArguments,\n  raw_time_spec: raw.slice(0, raw.length - rest.length).trim(), scheduled_at: scheduledAtISO,\n  status: 'Pending', chat_id: mission.chat_id, user: mission.user,\n  created_at: new Date(now).toISOString(), fired_at: '', fired_mission_id: '',\n  display_time: fmtDhaka(scheduledAtISO)\n} }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1340,
+          4200
+        ],
+        "id": "sched_parse_schedule",
+        "name": "Parse Schedule Request"
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 3
+            },
+            "conditions": [
+              {
+                "id": "sched-skip-cond",
+                "leftValue": "={{ $json.skip }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "looseTypeValidation": false,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          1560,
+          4200
+        ],
+        "id": "sched_should_insert",
+        "name": "Should Insert Schedule?"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "schedule_id": "={{ $json.schedule_id }}",
+              "command": "={{ $json.command }}",
+              "arguments": "={{ $json.arg_value }}",
+              "raw_time_spec": "={{ $json.raw_time_spec }}",
+              "scheduled_at": "={{ $json.scheduled_at }}",
+              "status": "={{ $json.status }}",
+              "chat_id": "={{ $json.chat_id }}",
+              "user": "={{ $json.user }}",
+              "created_at": "={{ $json.created_at }}",
+              "fired_at": "",
+              "fired_mission_id": "",
+              "approval_status": "={{ $json.approval_status }}",
+              "decision_level": "={{ $json.decision_level }}",
+              "decision_reason": "={{ $json.decision_reason }}"
+            },
+            "schema": [
+              {
+                "id": "schedule_id",
+                "displayName": "schedule_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "command",
+                "displayName": "command",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "arguments",
+                "displayName": "arguments",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "raw_time_spec",
+                "displayName": "raw_time_spec",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "scheduled_at",
+                "displayName": "scheduled_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "status",
+                "displayName": "status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "chat_id",
+                "displayName": "chat_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "number",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "user",
+                "displayName": "user",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "created_at",
+                "displayName": "created_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "fired_at",
+                "displayName": "fired_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "fired_mission_id",
+                "displayName": "fired_mission_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "approval_status",
+                "displayName": "approval_status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "decision_level",
+                "displayName": "decision_level",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "decision_reason",
+                "displayName": "decision_reason",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1780,
+          4100
+        ],
+        "id": "sched_insert_row",
+        "name": "Insert Schedule Row"
+      },
+      {
+        "parameters": {
+          "jsCode": "const mission = $('Mission Builder').item.json;\nconst s = $('Parse Schedule Request').first().json;\nconst text = 'Scheduled\\n\\n' + s.schedule_id + '\\n' + s.command + ' ' + s.arguments\n  + '\\n\\nFires: ' + s.display_time + ' (Asia/Dhaka)\\n\\nUse /scheduled to view, /reschedule or /postpone to move it, /unschedule to cancel.';\nreturn [{ json: { ...mission, response: text } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2000,
+          4100
+        ],
+        "id": "sched_format_reply",
+        "name": "Format Schedule Reply"
+      },
+      {
+        "parameters": {
+          "jsCode": "const mission = $('Mission Builder').item.json;\nconst p = $('Parse Schedule Request').first().json;\nreturn [{ json: { ...mission, response: p.response } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1780,
+          4300
+        ],
+        "id": "sched_format_reject_reply",
+        "name": "Format Schedule Reject Reply"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "anyCondition",
+          "filters": {},
+          "returnAll": true,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1120,
+          4400
+        ],
+        "id": "sched_get_all",
+        "name": "Get All Schedules"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Returns { ok, whenISO, error }. \"now\" (real UTC) is the reference point for\n// relative offsets; absolute/tomorrow forms are interpreted as Asia/Dhaka\n// (UTC+6) wall-clock and converted to a real UTC instant (Dhaka - 6h = UTC).\nfunction parseTimeSpec(str, nowMs) {\n  const s = String(str || '').trim();\n  const now = nowMs != null ? nowMs : Date.now();\n\n  // relative: 30m / 2h / 1d\n  let m = s.match(/^(\\d+)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b\\s*(.*)$/i);\n  if (m) {\n    const n = parseInt(m[1], 10);\n    const unit = m[2].toLowerCase();\n    const restText = m[3];\n    let ms;\n    if (unit[0] === 'm') ms = n * 60000;\n    else if (unit[0] === 'h') ms = n * 3600000;\n    else ms = n * 86400000;\n    return { ok: true, whenMs: now + ms, rest: restText };\n  }\n\n  // absolute: 2026-08-01 14:30 <rest>  (Dhaka wall-clock)\n  m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/);\n  if (m) {\n    const [, y, mo, d, hh, mi, restText] = m;\n    const asIfUtc = Date.UTC(+y, +mo - 1, +d, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  // \"tomorrow HH:MM <rest>\" (Dhaka wall-clock)\n  m = s.match(/^tomorrow\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/i);\n  if (m) {\n    const [, hh, mi, restText] = m;\n    const dhakaNow = new Date(now + 6 * 3600000);\n    const y = dhakaNow.getUTCFullYear(), mo = dhakaNow.getUTCMonth(), d = dhakaNow.getUTCDate();\n    const asIfUtc = Date.UTC(y, mo, d + 1, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  return { ok: false, error: 'Unrecognized time format. Use 30m / 2h / 1d, \"YYYY-MM-DD HH:MM\", or \"tomorrow HH:MM\".' };\n}\nfunction fmtDhaka(iso) {\n  const t = Date.parse(iso);\n  if (!Number.isFinite(t)) return '(unknown)';\n  const d = new Date(t + 6 * 3600000);\n  const p2 = n => String(n).padStart(2, '0');\n  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];\n  const MONS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n  const dd = d.getUTCDate();\n  return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ', ' + DAYS[d.getUTCDay()] + ' '\n    + dd + ' ' + MONS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();\n}\n\nconst rows = $input.all().map(i => i.json);\nconst pending = rows.filter(r => r.status === 'Pending').sort((a,b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));\nconst recent = rows.filter(r => r.status !== 'Pending')\n  .sort((a,b) => Date.parse(b.fired_at || b.created_at) - Date.parse(a.fired_at || a.created_at)).slice(0, 5);\n\nconst pendingLines = pending.map((r, i) => (i+1) + '. ' + r.schedule_id + ' \\u00b7 ' + fmtDhaka(r.scheduled_at)\n  + '\\n   ' + r.command + ' ' + r.arguments);\nconst recentLines = recent.map(r => r.schedule_id + ' \\u00b7 ' + r.status + ' \\u00b7 ' + r.command + ' ' + r.arguments);\n\n// TELEGRAM_LENGTH_SAFETY_V1 (v0.4 stabilization, 2026-07-25). Telegram\n// rejects sendMessage over 4096 chars with a 400 - with ~20+ pending\n// schedules the raw join could exceed that and the whole /scheduled reply\n// silently failed to send. Truncates the PENDING list (already soonest-\n// first) to a safe character budget and says how many were left out.\n// Small lists are completely unaffected - this only ever removes lines,\n// never adds or reorders anything, so the fitting-list output is\n// byte-identical to before.\nconst TELEGRAM_LIMIT = 4096;\nconst HEADER = 'Scheduled Missions\\n\\n';\nconst RECENT_BLOCK = recentLines.length ? ('\\n\\nRecent: \\n' + recentLines.join('\\n')) : '';\n// FOOTER_BUDGET covers everything appended AFTER this node runs, which the\n// first version of this fix missed - live-tested and found the hard way\n// (exec 14751, 'message is too long' at 4066/4074 chars): 'Build Final\n// Message' appends '\\n\\n- <mission_id> - <status> - <ms>ms' (~40 chars),\n// and n8n's Telegram node itself appends its own\n// '\\n\\nThis message was sent automatically with n8n' watermark (~48 chars)\n// on top of that - neither is visible to this node's own text budgeting.\n// 400 chars leaves large headroom over the ~90 chars actually needed.\nconst FOOTER_BUDGET = 400;\nconst budget = TELEGRAM_LIMIT - HEADER.length - RECENT_BLOCK.length - FOOTER_BUDGET;\n\nlet shown = pendingLines;\nlet omitted = 0;\nif (pendingLines.length && pendingLines.join('\\n\\n').length > budget) {\n  shown = [];\n  let used = 0;\n  for (const line of pendingLines) {\n    const cost = shown.length ? line.length + 2 : line.length;\n    if (used + cost > budget) break;\n    shown.push(line);\n    used += cost;\n  }\n  omitted = pendingLines.length - shown.length;\n}\n\nconst pendingBody = shown.length ? shown.join('\\n\\n') : '(nothing pending)';\nconst omittedNote = omitted > 0\n  ? `\\n\\n...and ${omitted} more pending (showing the ${shown.length} soonest). Full list omitted - Telegram's message length limit. Use /unschedule <id> to clear old ones.`\n  : '';\n\nconst text = HEADER + pendingBody + omittedNote + RECENT_BLOCK;\n\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: text } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1340,
+          4400
+        ],
+        "id": "sched_format_list",
+        "name": "Format Scheduled List"
+      },
+      {
+        "parameters": {
+          "jsCode": "const mission = $('Mission Builder').item.json;\nconst target = String(mission.arguments || '').trim().split(/\\s+/)[0] || '';\nreturn [{ json: { target } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1120,
+          4600
+        ],
+        "id": "sched_parse_unschedule_target",
+        "name": "Parse Unschedule Target"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "schedule_id",
+                "condition": "eq",
+                "keyValue": "={{ $json.target }}"
+              }
+            ]
+          },
+          "returnAll": true,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1340,
+          4600
+        ],
+        "id": "sched_get_for_cancel",
+        "name": "Get Schedule For Cancel"
+      },
+      {
+        "parameters": {
+          "jsCode": "const t = $('Parse Unschedule Target').first().json.target;\nconst rows = $input.all().map(i => i.json);\nconst mission = $('Mission Builder').item.json;\nif (!t) return [{ json: { ...mission, skip: true, response: 'Usage: /unschedule S-123456' } }];\nconst row = rows.find(r => r.schedule_id === t);\nif (!row) return [{ json: { ...mission, skip: true, response: 'Schedule not found: ' + t } }];\nif (row.status !== 'Pending') return [{ json: { ...mission, skip: true, response: row.schedule_id + ' is already ' + row.status + ' - nothing to cancel.' } }];\nreturn [{ json: { ...mission, skip: false, schedule_id: row.schedule_id, command: row.command, arguments: row.arguments } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1560,
+          4600
+        ],
+        "id": "sched_compute_cancel",
+        "name": "Compute Cancel"
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 3
+            },
+            "conditions": [
+              {
+                "id": "cancel-skip-cond",
+                "leftValue": "={{ $json.skip }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "looseTypeValidation": false,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          1780,
+          4600
+        ],
+        "id": "sched_should_apply_cancel",
+        "name": "Should Apply Cancel?"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "schedule_id",
+                "condition": "eq",
+                "keyValue": "={{ $json.schedule_id }}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "status": "Cancelled"
+            },
+            "schema": [
+              {
+                "id": "status",
+                "displayName": "status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          2000,
+          4550
+        ],
+        "id": "sched_apply_cancel",
+        "name": "Apply Cancel"
+      },
+      {
+        "parameters": {
+          "jsCode": "const c = $('Compute Cancel').first().json;\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: 'Cancelled\\n\\n' + c.schedule_id + '\\n' + c.command + ' ' + c.arguments } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2220,
+          4550
+        ],
+        "id": "sched_format_cancel_reply",
+        "name": "Format Cancel Reply"
+      },
+      {
+        "parameters": {
+          "jsCode": "const mission = $('Mission Builder').item.json;\nconst raw = String(mission.arguments || '').trim();\nconst sp = raw.indexOf(' ');\nconst target = sp === -1 ? raw : raw.slice(0, sp);\nconst timeSpec = sp === -1 ? '' : raw.slice(sp + 1).trim();\nreturn [{ json: { target, timeSpec } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1120,
+          4800
+        ],
+        "id": "sched_parse_reschedule_target",
+        "name": "Parse Reschedule Target"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "schedule_id",
+                "condition": "eq",
+                "keyValue": "={{ $json.target }}"
+              }
+            ]
+          },
+          "returnAll": true,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1340,
+          4800
+        ],
+        "id": "sched_get_for_reschedule",
+        "name": "Get Schedule For Reschedule"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Returns { ok, whenISO, error }. \"now\" (real UTC) is the reference point for\n// relative offsets; absolute/tomorrow forms are interpreted as Asia/Dhaka\n// (UTC+6) wall-clock and converted to a real UTC instant (Dhaka - 6h = UTC).\nfunction parseTimeSpec(str, nowMs) {\n  const s = String(str || '').trim();\n  const now = nowMs != null ? nowMs : Date.now();\n\n  // relative: 30m / 2h / 1d\n  let m = s.match(/^(\\d+)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b\\s*(.*)$/i);\n  if (m) {\n    const n = parseInt(m[1], 10);\n    const unit = m[2].toLowerCase();\n    const restText = m[3];\n    let ms;\n    if (unit[0] === 'm') ms = n * 60000;\n    else if (unit[0] === 'h') ms = n * 3600000;\n    else ms = n * 86400000;\n    return { ok: true, whenMs: now + ms, rest: restText };\n  }\n\n  // absolute: 2026-08-01 14:30 <rest>  (Dhaka wall-clock)\n  m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/);\n  if (m) {\n    const [, y, mo, d, hh, mi, restText] = m;\n    const asIfUtc = Date.UTC(+y, +mo - 1, +d, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  // \"tomorrow HH:MM <rest>\" (Dhaka wall-clock)\n  m = s.match(/^tomorrow\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/i);\n  if (m) {\n    const [, hh, mi, restText] = m;\n    const dhakaNow = new Date(now + 6 * 3600000);\n    const y = dhakaNow.getUTCFullYear(), mo = dhakaNow.getUTCMonth(), d = dhakaNow.getUTCDate();\n    const asIfUtc = Date.UTC(y, mo, d + 1, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  return { ok: false, error: 'Unrecognized time format. Use 30m / 2h / 1d, \"YYYY-MM-DD HH:MM\", or \"tomorrow HH:MM\".' };\n}\nfunction fmtDhaka(iso) {\n  const t = Date.parse(iso);\n  if (!Number.isFinite(t)) return '(unknown)';\n  const d = new Date(t + 6 * 3600000);\n  const p2 = n => String(n).padStart(2, '0');\n  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];\n  const MONS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n  const dd = d.getUTCDate();\n  return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ', ' + DAYS[d.getUTCDay()] + ' '\n    + dd + ' ' + MONS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();\n}\n\nconst p = $('Parse Reschedule Target').first().json;\nconst rows = $input.all().map(i => i.json);\nconst mission = $('Mission Builder').item.json;\n\nif (!p.target || !p.timeSpec) return [{ json: { ...mission, skip: true, response: 'Usage: /reschedule S-123456 <new time>\\n\\nExample: /reschedule S-123456 2h' } }];\nconst row = rows.find(r => r.schedule_id === p.target);\nif (!row) return [{ json: { ...mission, skip: true, response: 'Schedule not found: ' + p.target } }];\nif (row.status !== 'Pending') return [{ json: { ...mission, skip: true, response: row.schedule_id + ' is already ' + row.status + ' - cannot reschedule.' } }];\n\nconst parsed = parseTimeSpec(p.timeSpec);\nif (!parsed.ok) return [{ json: { ...mission, skip: true, response: parsed.error } }];\nif (parsed.whenMs <= Date.now()) return [{ json: { ...mission, skip: true, response: 'That time is in the past. Pick a future time.' } }];\n\nconst newISO = new Date(parsed.whenMs).toISOString();\nreturn [{ json: { ...mission, skip: false, schedule_id: row.schedule_id, command: row.command, arguments: row.arguments,\n  scheduled_at: newISO, display_time: fmtDhaka(newISO) } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1560,
+          4800
+        ],
+        "id": "sched_compute_reschedule",
+        "name": "Compute Reschedule"
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 3
+            },
+            "conditions": [
+              {
+                "id": "resched-skip-cond",
+                "leftValue": "={{ $json.skip }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "looseTypeValidation": false,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          1780,
+          4800
+        ],
+        "id": "sched_should_apply_reschedule",
+        "name": "Should Apply Reschedule?"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "schedule_id",
+                "condition": "eq",
+                "keyValue": "={{ $json.schedule_id }}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "scheduled_at": "={{ $json.scheduled_at }}"
+            },
+            "schema": [
+              {
+                "id": "scheduled_at",
+                "displayName": "scheduled_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          2000,
+          4750
+        ],
+        "id": "sched_apply_reschedule",
+        "name": "Apply Reschedule"
+      },
+      {
+        "parameters": {
+          "jsCode": "const r = $('Compute Reschedule').first().json;\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: 'Rescheduled\\n\\n' + r.schedule_id + '\\n' + r.command + ' ' + r.arguments + '\\n\\nNew time: ' + r.display_time + ' (Asia/Dhaka)' } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2220,
+          4750
+        ],
+        "id": "sched_format_reschedule_reply",
+        "name": "Format Reschedule Reply"
+      },
+      {
+        "parameters": {
+          "jsCode": "const mission = $('Mission Builder').item.json;\nconst raw = String(mission.arguments || '').trim();\nconst sp = raw.indexOf(' ');\nconst target = sp === -1 ? raw : raw.slice(0, sp);\nconst offsetSpec = sp === -1 ? '' : raw.slice(sp + 1).trim();\nreturn [{ json: { target, offsetSpec } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1120,
+          5000
+        ],
+        "id": "sched_parse_postpone_target",
+        "name": "Parse Postpone Target"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "schedule_id",
+                "condition": "eq",
+                "keyValue": "={{ $json.target }}"
+              }
+            ]
+          },
+          "returnAll": true,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1340,
+          5000
+        ],
+        "id": "sched_get_for_postpone",
+        "name": "Get Schedule For Postpone"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Returns { ok, whenISO, error }. \"now\" (real UTC) is the reference point for\n// relative offsets; absolute/tomorrow forms are interpreted as Asia/Dhaka\n// (UTC+6) wall-clock and converted to a real UTC instant (Dhaka - 6h = UTC).\nfunction parseTimeSpec(str, nowMs) {\n  const s = String(str || '').trim();\n  const now = nowMs != null ? nowMs : Date.now();\n\n  // relative: 30m / 2h / 1d\n  let m = s.match(/^(\\d+)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b\\s*(.*)$/i);\n  if (m) {\n    const n = parseInt(m[1], 10);\n    const unit = m[2].toLowerCase();\n    const restText = m[3];\n    let ms;\n    if (unit[0] === 'm') ms = n * 60000;\n    else if (unit[0] === 'h') ms = n * 3600000;\n    else ms = n * 86400000;\n    return { ok: true, whenMs: now + ms, rest: restText };\n  }\n\n  // absolute: 2026-08-01 14:30 <rest>  (Dhaka wall-clock)\n  m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/);\n  if (m) {\n    const [, y, mo, d, hh, mi, restText] = m;\n    const asIfUtc = Date.UTC(+y, +mo - 1, +d, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  // \"tomorrow HH:MM <rest>\" (Dhaka wall-clock)\n  m = s.match(/^tomorrow\\s+(\\d{1,2}):(\\d{2})\\s*(.*)$/i);\n  if (m) {\n    const [, hh, mi, restText] = m;\n    const dhakaNow = new Date(now + 6 * 3600000);\n    const y = dhakaNow.getUTCFullYear(), mo = dhakaNow.getUTCMonth(), d = dhakaNow.getUTCDate();\n    const asIfUtc = Date.UTC(y, mo, d + 1, +hh, +mi, 0);\n    return { ok: true, whenMs: asIfUtc - 6 * 3600000, rest: restText };\n  }\n\n  return { ok: false, error: 'Unrecognized time format. Use 30m / 2h / 1d, \"YYYY-MM-DD HH:MM\", or \"tomorrow HH:MM\".' };\n}\nfunction fmtDhaka(iso) {\n  const t = Date.parse(iso);\n  if (!Number.isFinite(t)) return '(unknown)';\n  const d = new Date(t + 6 * 3600000);\n  const p2 = n => String(n).padStart(2, '0');\n  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];\n  const MONS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n  const dd = d.getUTCDate();\n  return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ', ' + DAYS[d.getUTCDay()] + ' '\n    + dd + ' ' + MONS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();\n}\n\nconst p = $('Parse Postpone Target').first().json;\nconst rows = $input.all().map(i => i.json);\nconst mission = $('Mission Builder').item.json;\n\nif (!p.target || !p.offsetSpec) return [{ json: { ...mission, skip: true, response: 'Usage: /postpone S-123456 <relative offset>\\n\\nExample: /postpone S-123456 30m\\n\\npostpone only accepts relative offsets (m/h/d), added to the CURRENT scheduled time - use /reschedule for an absolute new time.' } }];\nconst row = rows.find(r => r.schedule_id === p.target);\nif (!row) return [{ json: { ...mission, skip: true, response: 'Schedule not found: ' + p.target } }];\nif (row.status !== 'Pending') return [{ json: { ...mission, skip: true, response: row.schedule_id + ' is already ' + row.status + ' - cannot postpone.' } }];\n\n// Postpone only accepts a relative offset (m/h/d) - reject absolute/tomorrow forms explicitly.\nconst relMatch = String(p.offsetSpec).trim().match(/^(\\d+)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i);\nif (!relMatch) return [{ json: { ...mission, skip: true, response: 'postpone only accepts a relative offset like 30m / 2h / 1d (not an absolute time) - use /reschedule for that.' } }];\nconst n = parseInt(relMatch[1], 10);\nconst unit = relMatch[2].toLowerCase();\nconst deltaMs = unit[0] === 'm' ? n * 60000 : unit[0] === 'h' ? n * 3600000 : n * 86400000;\n\nconst oldMs = Date.parse(row.scheduled_at);\nconst newISO = new Date(oldMs + deltaMs).toISOString();\nreturn [{ json: { ...mission, skip: false, schedule_id: row.schedule_id, command: row.command, arguments: row.arguments,\n  scheduled_at: newISO, display_time: fmtDhaka(newISO) } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1560,
+          5000
+        ],
+        "id": "sched_compute_postpone",
+        "name": "Compute Postpone"
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 3
+            },
+            "conditions": [
+              {
+                "id": "postpone-skip-cond",
+                "leftValue": "={{ $json.skip }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "looseTypeValidation": false,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          1780,
+          5000
+        ],
+        "id": "sched_should_apply_postpone",
+        "name": "Should Apply Postpone?"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "schedule_id",
+                "condition": "eq",
+                "keyValue": "={{ $json.schedule_id }}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "scheduled_at": "={{ $json.scheduled_at }}"
+            },
+            "schema": [
+              {
+                "id": "scheduled_at",
+                "displayName": "scheduled_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          2000,
+          4950
+        ],
+        "id": "sched_apply_postpone",
+        "name": "Apply Postpone"
+      },
+      {
+        "parameters": {
+          "jsCode": "const r = $('Compute Postpone').first().json;\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: 'Postponed\\n\\n' + r.schedule_id + '\\n' + r.command + ' ' + r.arguments + '\\n\\nNew time: ' + r.display_time + ' (Asia/Dhaka)' } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2220,
+          4950
+        ],
+        "id": "sched_format_postpone_reply",
+        "name": "Format Postpone Reply"
+      },
+      {
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "minutes",
+                "minutesInterval": 1
+              }
+            ]
+          }
+        },
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          0,
+          5200
+        ],
+        "id": "sched_poll_trigger",
+        "name": "Schedule Poll Trigger"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "status",
+                "condition": "eq",
+                "keyValue": "Pending"
+              }
+            ]
+          },
+          "returnAll": true,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          220,
+          5200
+        ],
+        "id": "sched_get_pending_for_fire",
+        "name": "Get Pending Schedules"
+      },
+      {
+        "parameters": {
+          "jsCode": "const rows = $input.all().map(i => i.json);\nconst now = Date.now();\n// v0.5 Task 1: only promote schedules that passed schedule-time approval.\n// Legacy rows created before v0.5 have no approval_status - treat blank as\n// approved so they are never stranded. 'Pending Approval'/'Rejected' are held.\nconst isApproved = (r) => { const a = String(r.approval_status || ''); return a === '' || a === 'Approved'; };\nconst due = rows.filter(r => isApproved(r) && Date.parse(r.scheduled_at) <= now);\nreturn due.map(r => ({ json: { ...r, pre_mission_id: 'M-' + Math.floor(100000 + Math.random() * 900000) } }));"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          5200
+        ],
+        "id": "sched_filter_due",
+        "name": "Filter Due Schedules"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "schedule_id",
+                "condition": "eq",
+                "keyValue": "={{ $json.schedule_id }}"
+              },
+              {
+                "keyName": "status",
+                "condition": "eq",
+                "keyValue": "Pending"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "status": "Fired",
+              "fired_at": "={{ new Date().toISOString() }}",
+              "fired_mission_id": "={{ $json.pre_mission_id }}"
+            },
+            "schema": [
+              {
+                "id": "status",
+                "displayName": "status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "fired_at",
+                "displayName": "fired_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "fired_mission_id",
+                "displayName": "fired_mission_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          660,
+          5200
+        ],
+        "id": "sched_claim",
+        "name": "Claim Schedule"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Guard against a claim that matched nothing (already claimed/cancelled\n// between the fetch and this update - the compare-and-swap filter above,\n// status='Pending' at update time, is what makes this check meaningful).\nconst items = $input.all();\nif (items.length === 0) return [];\nreturn items.map(i => ({ json: i.json }));"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          5200
+        ],
+        "id": "sched_check_claim",
+        "name": "Check Claim Result"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Builds the exact shape \"Authentication & Basic Parser\" produces, so\n// Mission Builder (and everything downstream: Switch, approval, provider\n// routing, retry, logging) treats a fired schedule identically to a\n// manually-typed Telegram command. See Mission Builder's try/catch fallback.\nreturn $input.all().map(item => {\n  const r = item.json;\n  const nowIso = new Date().toISOString();\n  return { json: {\n    meta: { chat_id: r.chat_id, user_id: 0, username: r.user || 'scheduler', message_id: 0,\n      timestamp: nowIso, is_callback: false, callback_query_id: '', pre_approved: String(r.decision_level || '') === 'C' },\n    input: { raw_text: r.command + ' ' + r.arguments, command: r.command, arguments: r.arguments },\n    pre_assigned_mission_id: r.fired_mission_id\n  } };\n});"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1100,
+          5200
+        ],
+        "id": "sched_build_synthetic_payload",
+        "name": "Build Synthetic Schedule Payload"
+      },
+      {
+        "parameters": {
+          "resource": "message",
+          "operation": "editMessageText",
+          "chatId": "={{ $('Resolve Approval').first().json.approval_chat_id }}",
+          "messageId": "={{ $('Resolve Approval').first().json.approval_message_id }}",
+          "text": "={{ ($('Resolve Approval').first().json.new_status === 'Approved' ? '✅ Approved' : '🚨 Rejected') + ' ' + $('Resolve Approval').first().json.target + ($('Resolve Approval').first().json.rejection_reason ? ('\\n\\nReason: ' + $('Resolve Approval').first().json.rejection_reason) : '') + '\\n\\n(buttons disabled)' }}",
+          "additionalFields": {
+            "parse_mode": "HTML"
+          }
+        },
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          3104,
+          -800
+        ],
+        "id": "main-disable-approval-buttons-001",
+        "name": "Disable Approval Buttons",
+        "onError": "continueRegularOutput",
+        "credentials": {
+          "telegramApi": {
+            "id": "z3sPuhr2cXvsENuN",
+            "name": "Telegram account"
+          }
+        },
+        "webhookId": "ba5fcebc-0ba2-4c50-afea-d45f0eabd89a"
+      },
+      {
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "value": "decision_engine_001",
+            "mode": "list",
+            "cachedResultName": "DevOS - Decision Engine"
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "mission_id": "={{ $('Parse Schedule Request').item.json.schedule_id }}",
+              "output": "",
+              "command": "={{ $('Parse Schedule Request').item.json.command }}",
+              "arguments": "={{ $('Parse Schedule Request').item.json.arguments }}"
+            },
+            "matchingColumns": [],
+            "schema": [
+              {
+                "id": "mission_id",
+                "displayName": "mission_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "output",
+                "displayName": "output",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "command",
+                "displayName": "command",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "arguments",
+                "displayName": "arguments",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": true
+          },
+          "mode": "once",
+          "options": {}
+        },
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.3,
+        "onError": "continueRegularOutput",
+        "alwaysOutputData": true,
+        "position": [
+          1560,
+          4200
+        ],
+        "id": "sched_classify_de",
+        "name": "Classify Schedule (DE)"
+      },
+      {
+        "parameters": {
+          "jsCode": "/* SCHEDULE_APPROVAL_V1 (DevOS v0.5 Task 1). Runs the Decision Engine verdict\n   at SCHEDULE time (intent is fully known here; DE already ran with output:'').\n   Faithful shift of the same classification earlier - same intent, same\n   Level A/B/C. Stores the verdict so the fire-time filter can gate on it. */\nconst v = $json || {};\nconst s = $('Parse Schedule Request').item.json;\nconst hasVerdict = v && typeof v.decision_level === 'string';\n// Fail-safe: if schedule-time classification is unavailable, store as Approved\n// at Level A so the schedule is never stranded - the Queue Processor still\n// gates it at execution time (fail-closed there).\nconst decision_level = hasVerdict ? String(v.decision_level) : 'A';\nconst needsApproval = hasVerdict && ((v.action === 'pause') || v.needs_approval === true);\nconst approval_status = needsApproval ? 'Pending Approval' : 'Approved';\nconst decision_reason = String((hasVerdict ? v.reason : '') || (hasVerdict ? '' : 'schedule-time classification unavailable; gated at execution'));\n// Level C buttons are emitted by the Decision Engine itself; only send our own\n// for a Level-B pause (DE sends none there).\nconst needs_my_buttons = needsApproval && decision_level !== 'C';\nreturn [{ json: { ...s, approval_status, decision_level, decision_reason, needs_my_buttons } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1780,
+          4200
+        ],
+        "id": "sched_plan_approval",
+        "name": "Plan Schedule Approval"
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 3
+            },
+            "conditions": [
+              {
+                "id": "sched-appr-need-1",
+                "leftValue": "={{ $('Plan Schedule Approval').item.json.needs_my_buttons }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "looseTypeValidation": false,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          2220,
+          4320
+        ],
+        "id": "sched_approval_needed_if",
+        "name": "Schedule Approval Needed?"
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $('Plan Schedule Approval').item.json.chat_id }}",
+          "text": "={{ '\\u26A0\\uFE0F Schedule ' + $('Plan Schedule Approval').item.json.schedule_id + ' needs approval before it runs.\\n\\n' + $('Plan Schedule Approval').item.json.command + ' ' + $('Plan Schedule Approval').item.json.arguments + '\\n\\nReason: ' + $('Plan Schedule Approval').item.json.decision_reason }}",
+          "replyMarkup": "inlineKeyboard",
+          "inlineKeyboard": {
+            "rows": [
+              {
+                "row": {
+                  "buttons": [
+                    {
+                      "text": "Approve",
+                      "additionalFields": {
+                        "callback_data": "=/approve {{ $('Plan Schedule Approval').item.json.schedule_id }}"
+                      }
+                    },
+                    {
+                      "text": "Reject",
+                      "additionalFields": {
+                        "callback_data": "=/reject {{ $('Plan Schedule Approval').item.json.schedule_id }}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "additionalFields": {
+            "parse_mode": "HTML"
+          }
+        },
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          2440,
+          4320
+        ],
+        "id": "sched_send_approval_buttons",
+        "name": "Send Schedule Approval Buttons",
+        "credentials": {
+          "telegramApi": {
+            "id": "z3sPuhr2cXvsENuN",
+            "name": "Telegram account"
+          }
+        },
+        "webhookId": "38804802-06e0-49e8-b336-83629d8b7807"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "returnAll": true
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "position": [
+          3232,
+          3040
+        ],
+        "id": "appr_get_schedules",
+        "name": "Get Schedules For Approval"
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 3
+            },
+            "conditions": [
+              {
+                "id": "is-sched-appr-1",
+                "leftValue": "={{ $json.is_schedule }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "looseTypeValidation": false,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          3860,
+          2944
+        ],
+        "id": "appr_is_schedule_if",
+        "name": "Is Schedule Approval?"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "73CeWmXiIY6ZJp7m",
+            "mode": "list",
+            "cachedResultName": "scheduled_missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "schedule_id",
+                "condition": "eq",
+                "keyValue": "={{ $json.target }}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "approval_status": "={{ $json.new_status }}",
+              "decision_reason": "={{ $json.rejection_reason }}"
+            },
+            "schema": [
+              {
+                "id": "approval_status",
+                "displayName": "approval_status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "decision_reason",
+                "displayName": "decision_reason",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "position": [
+          4080,
+          2860
+        ],
+        "id": "apply_schedule_approval",
+        "name": "Apply Schedule Approval"
       }
     ],
     "connections": {
@@ -13320,6 +15191,41 @@
           [
             {
               "node": "Parse Profile Command",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Get Schedules For Dup Check",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Get All Schedules",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Parse Unschedule Target",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Parse Reschedule Target",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Parse Postpone Target",
               "type": "main",
               "index": 0
             }
@@ -13915,7 +15821,7 @@
         "main": [
           [
             {
-              "node": "Format Approval Reply",
+              "node": "Disable Approval Buttons",
               "type": "main",
               "index": 0
             }
@@ -14390,7 +16296,7 @@
         "main": [
           [
             {
-              "node": "Resolve Approval",
+              "node": "Get Schedules For Approval",
               "type": "main",
               "index": 0
             }
@@ -14401,7 +16307,7 @@
         "main": [
           [
             {
-              "node": "Apply Approval",
+              "node": "Is Schedule Approval?",
               "type": "main",
               "index": 0
             }
@@ -14866,6 +16772,481 @@
             }
           ]
         ]
+      },
+      "Get Schedules For Dup Check": {
+        "main": [
+          [
+            {
+              "node": "Parse Schedule Request",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Parse Schedule Request": {
+        "main": [
+          [
+            {
+              "node": "Should Insert Schedule?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Should Insert Schedule?": {
+        "main": [
+          [
+            {
+              "node": "Format Schedule Reject Reply",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Classify Schedule (DE)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Insert Schedule Row": {
+        "main": [
+          [
+            {
+              "node": "Format Schedule Reply",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Schedule Approval Needed?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Format Schedule Reply": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Format Schedule Reject Reply": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Get All Schedules": {
+        "main": [
+          [
+            {
+              "node": "Format Scheduled List",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Format Scheduled List": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Parse Unschedule Target": {
+        "main": [
+          [
+            {
+              "node": "Get Schedule For Cancel",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Get Schedule For Cancel": {
+        "main": [
+          [
+            {
+              "node": "Compute Cancel",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Compute Cancel": {
+        "main": [
+          [
+            {
+              "node": "Should Apply Cancel?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Should Apply Cancel?": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Apply Cancel",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Apply Cancel": {
+        "main": [
+          [
+            {
+              "node": "Format Cancel Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Format Cancel Reply": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Parse Reschedule Target": {
+        "main": [
+          [
+            {
+              "node": "Get Schedule For Reschedule",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Get Schedule For Reschedule": {
+        "main": [
+          [
+            {
+              "node": "Compute Reschedule",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Compute Reschedule": {
+        "main": [
+          [
+            {
+              "node": "Should Apply Reschedule?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Should Apply Reschedule?": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Apply Reschedule",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Apply Reschedule": {
+        "main": [
+          [
+            {
+              "node": "Format Reschedule Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Format Reschedule Reply": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Parse Postpone Target": {
+        "main": [
+          [
+            {
+              "node": "Get Schedule For Postpone",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Get Schedule For Postpone": {
+        "main": [
+          [
+            {
+              "node": "Compute Postpone",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Compute Postpone": {
+        "main": [
+          [
+            {
+              "node": "Should Apply Postpone?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Should Apply Postpone?": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Apply Postpone",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Apply Postpone": {
+        "main": [
+          [
+            {
+              "node": "Format Postpone Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Format Postpone Reply": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Schedule Poll Trigger": {
+        "main": [
+          [
+            {
+              "node": "Get Pending Schedules",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Get Pending Schedules": {
+        "main": [
+          [
+            {
+              "node": "Filter Due Schedules",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Filter Due Schedules": {
+        "main": [
+          [
+            {
+              "node": "Claim Schedule",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Claim Schedule": {
+        "main": [
+          [
+            {
+              "node": "Check Claim Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Check Claim Result": {
+        "main": [
+          [
+            {
+              "node": "Build Synthetic Schedule Payload",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Synthetic Schedule Payload": {
+        "main": [
+          [
+            {
+              "node": "Mission Builder",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Disable Approval Buttons": {
+        "main": [
+          [
+            {
+              "node": "Format Approval Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Classify Schedule (DE)": {
+        "main": [
+          [
+            {
+              "node": "Plan Schedule Approval",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Plan Schedule Approval": {
+        "main": [
+          [
+            {
+              "node": "Insert Schedule Row",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Schedule Approval Needed?": {
+        "main": [
+          [
+            {
+              "node": "Send Schedule Approval Buttons",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "Send Schedule Approval Buttons": {
+        "main": [
+          []
+        ]
+      },
+      "Get Schedules For Approval": {
+        "main": [
+          [
+            {
+              "node": "Resolve Approval",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Schedule Approval?": {
+        "main": [
+          [
+            {
+              "node": "Apply Schedule Approval",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Apply Approval",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Apply Schedule Approval": {
+        "main": [
+          [
+            {
+              "node": "Format Approval Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "nodeGroups": [],
@@ -14875,18 +17256,18 @@
     "autosaved": false,
     "workflowPublishHistory": [
       {
-        "createdAt": "2026-07-23T17:48:01.103Z",
-        "id": 119,
+        "createdAt": "2026-08-02T21:53:52.281Z",
+        "id": 171,
         "workflowId": "4X4WuF59NTK2rtqd",
-        "versionId": "f174afbd-6b84-49d0-b567-6d788f1e9df2",
+        "versionId": "697dbcf8-e184-413d-80bd-d8312987ac6e",
         "event": "activated",
         "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
       },
       {
-        "createdAt": "2026-07-23T17:47:58.729Z",
-        "id": 118,
+        "createdAt": "2026-08-02T21:53:50.290Z",
+        "id": 170,
         "workflowId": "4X4WuF59NTK2rtqd",
-        "versionId": "f174afbd-6b84-49d0-b567-6d788f1e9df2",
+        "versionId": "697dbcf8-e184-413d-80bd-d8312987ac6e",
         "event": "deactivated",
         "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
       }

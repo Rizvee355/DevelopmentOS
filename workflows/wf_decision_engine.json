@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-07-25T05:42:59.788Z",
+  "updatedAt": "2026-07-28T09:07:14.068Z",
   "createdAt": "2026-07-15T19:40:00.000Z",
   "id": "decision_engine_001",
   "name": "DevOS - Decision Engine",
@@ -76,7 +76,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const d = $input.first().json;\n\nif (d.decision_level === \"C\") {\n  // FIX (2026-07-23): untrusted mission text (intent/output) can contain\n  // Markdown-entity characters (_, *, `, [) that Telegram's legacy Markdown\n  // parser cannot balance, causing a 400 that silently killed this node\n  // before the Approve/Reject buttons were ever sent (M-907183 root cause:\n  // a lone \"*\" in \"docs/adr/*\"). Switched to HTML parse_mode (see\n  // \"Request Approval\" node) and escape the only 3 chars HTML needs escaped.\n  const esc = s => String(s || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n\n  const snippet = esc(String(d.original_output || \"\").slice(0, 200));\n  const lines = [\n    \"APPROVAL REQUIRED\",\n    \"\",\n    `Mission: ${esc(d.mission_id)}`,\n    `Will run: ${esc(d.intent) || \"(none)\"}`,\n    `Reason: ${esc(d.reason)}`,\n  ];\n  if (snippet) { lines.push(\"\", \"Output so far:\", snippet); }\n  lines.push(\"\", \"This will NOT run until you approve.\");\n  return [{ json: {\n    action: \"pause\",\n    mission_id: d.mission_id,\n    reason: d.reason,\n    chat_id: 1980231019,\n    message: lines.join(String.fromCharCode(10))\n  }}];\n} else {\n  return [];\n}"
+        "jsCode": "const d = $input.first().json;\n\nif (d.decision_level === \"C\") {\n  // FIX (2026-07-23): untrusted mission text (intent/output) can contain\n  // Markdown-entity characters (_, *, `, [) that Telegram's legacy Markdown\n  // parser cannot balance, causing a 400 that silently killed this node\n  // before the Approve/Reject buttons were ever sent (M-907183 root cause:\n  // a lone \"*\" in \"docs/adr/*\"). Switched to HTML parse_mode (see\n  // \"Request Approval\" node) and escape the only 3 chars HTML needs escaped.\n  const esc = s => String(s || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n\n  // FIX (multiline /build regression, 2026-07-28): Telegram rejects any\n  // sendMessage over 4096 chars with a 400. `intent` is the raw\n  // command+arguments verbatim, so a long multi-paragraph claude:/codex:\n  // prompt (routine for real missions - multi-step continuation briefs,\n  // checklists) blew that limit, \"Request Approval\" threw, and Queue\n  // Processor's fail-closed default (\"Classify Before Execute\" runs with\n  // onError: continueRegularOutput) marked the mission Pending Approval\n  // anyway - silently, with no buttons ever sent. Truncating the DISPLAYED\n  // instruction is display-only: the stored `arguments` on the mission row\n  // is untouched and still runs in full once approved.\n  const rawIntent = String(d.intent || \"\");\n  const intentDisplay = rawIntent.length > 3000\n    ? rawIntent.slice(0, 3000) + `\\n… (${rawIntent.length} chars total - truncated for display; full text will run as-is)`\n    : rawIntent;\n\n  const snippet = esc(String(d.original_output || \"\").slice(0, 200));\n  const lines = [\n    \"APPROVAL REQUIRED\",\n    \"\",\n    `Mission: ${esc(d.mission_id)}`,\n    `Will run: ${esc(intentDisplay) || \"(none)\"}`,\n    `Reason: ${esc(d.reason)}`,\n  ];\n  if (snippet) { lines.push(\"\", \"Output so far:\", snippet); }\n  lines.push(\"\", \"This will NOT run until you approve.\");\n  return [{ json: {\n    action: \"pause\",\n    mission_id: d.mission_id,\n    reason: d.reason,\n    chat_id: 1980231019,\n    message: lines.join(String.fromCharCode(10))\n  }}];\n} else {\n  return [];\n}"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -485,9 +485,9 @@
   "meta": null,
   "nodeGroups": [],
   "pinData": null,
-  "versionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
-  "activeVersionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
-  "versionCounter": 12,
+  "versionId": "5b5fe3a8-a01c-489a-9474-beec9c0c4528",
+  "activeVersionId": "5b5fe3a8-a01c-489a-9474-beec9c0c4528",
+  "versionCounter": 13,
   "triggerCount": 0,
   "sourceWorkflowId": null,
   "shared": [
@@ -512,9 +512,9 @@
   ],
   "tags": [],
   "activeVersion": {
-    "updatedAt": "2026-07-25T05:42:59.788Z",
-    "createdAt": "2026-07-25T05:42:59.788Z",
-    "versionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
+    "updatedAt": "2026-07-28T09:07:14.098Z",
+    "createdAt": "2026-07-28T09:07:14.098Z",
+    "versionId": "5b5fe3a8-a01c-489a-9474-beec9c0c4528",
     "workflowId": "decision_engine_001",
     "nodes": [
       {
@@ -586,7 +586,7 @@
       },
       {
         "parameters": {
-          "jsCode": "const d = $input.first().json;\n\nif (d.decision_level === \"C\") {\n  // FIX (2026-07-23): untrusted mission text (intent/output) can contain\n  // Markdown-entity characters (_, *, `, [) that Telegram's legacy Markdown\n  // parser cannot balance, causing a 400 that silently killed this node\n  // before the Approve/Reject buttons were ever sent (M-907183 root cause:\n  // a lone \"*\" in \"docs/adr/*\"). Switched to HTML parse_mode (see\n  // \"Request Approval\" node) and escape the only 3 chars HTML needs escaped.\n  const esc = s => String(s || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n\n  const snippet = esc(String(d.original_output || \"\").slice(0, 200));\n  const lines = [\n    \"APPROVAL REQUIRED\",\n    \"\",\n    `Mission: ${esc(d.mission_id)}`,\n    `Will run: ${esc(d.intent) || \"(none)\"}`,\n    `Reason: ${esc(d.reason)}`,\n  ];\n  if (snippet) { lines.push(\"\", \"Output so far:\", snippet); }\n  lines.push(\"\", \"This will NOT run until you approve.\");\n  return [{ json: {\n    action: \"pause\",\n    mission_id: d.mission_id,\n    reason: d.reason,\n    chat_id: 1980231019,\n    message: lines.join(String.fromCharCode(10))\n  }}];\n} else {\n  return [];\n}"
+          "jsCode": "const d = $input.first().json;\n\nif (d.decision_level === \"C\") {\n  // FIX (2026-07-23): untrusted mission text (intent/output) can contain\n  // Markdown-entity characters (_, *, `, [) that Telegram's legacy Markdown\n  // parser cannot balance, causing a 400 that silently killed this node\n  // before the Approve/Reject buttons were ever sent (M-907183 root cause:\n  // a lone \"*\" in \"docs/adr/*\"). Switched to HTML parse_mode (see\n  // \"Request Approval\" node) and escape the only 3 chars HTML needs escaped.\n  const esc = s => String(s || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n\n  // FIX (multiline /build regression, 2026-07-28): Telegram rejects any\n  // sendMessage over 4096 chars with a 400. `intent` is the raw\n  // command+arguments verbatim, so a long multi-paragraph claude:/codex:\n  // prompt (routine for real missions - multi-step continuation briefs,\n  // checklists) blew that limit, \"Request Approval\" threw, and Queue\n  // Processor's fail-closed default (\"Classify Before Execute\" runs with\n  // onError: continueRegularOutput) marked the mission Pending Approval\n  // anyway - silently, with no buttons ever sent. Truncating the DISPLAYED\n  // instruction is display-only: the stored `arguments` on the mission row\n  // is untouched and still runs in full once approved.\n  const rawIntent = String(d.intent || \"\");\n  const intentDisplay = rawIntent.length > 3000\n    ? rawIntent.slice(0, 3000) + `\\n… (${rawIntent.length} chars total - truncated for display; full text will run as-is)`\n    : rawIntent;\n\n  const snippet = esc(String(d.original_output || \"\").slice(0, 200));\n  const lines = [\n    \"APPROVAL REQUIRED\",\n    \"\",\n    `Mission: ${esc(d.mission_id)}`,\n    `Will run: ${esc(intentDisplay) || \"(none)\"}`,\n    `Reason: ${esc(d.reason)}`,\n  ];\n  if (snippet) { lines.push(\"\", \"Output so far:\", snippet); }\n  lines.push(\"\", \"This will NOT run until you approve.\");\n  return [{ json: {\n    action: \"pause\",\n    mission_id: d.mission_id,\n    reason: d.reason,\n    chat_id: 1980231019,\n    message: lines.join(String.fromCharCode(10))\n  }}];\n} else {\n  return [];\n}"
         },
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
@@ -995,18 +995,18 @@
     "autosaved": false,
     "workflowPublishHistory": [
       {
-        "createdAt": "2026-07-25T05:42:59.957Z",
-        "id": 156,
+        "createdAt": "2026-07-28T09:07:14.595Z",
+        "id": 164,
         "workflowId": "decision_engine_001",
-        "versionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
+        "versionId": "5b5fe3a8-a01c-489a-9474-beec9c0c4528",
         "event": "activated",
         "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
       },
       {
-        "createdAt": "2026-07-25T05:42:59.915Z",
-        "id": 155,
+        "createdAt": "2026-07-28T09:07:14.510Z",
+        "id": 163,
         "workflowId": "decision_engine_001",
-        "versionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
+        "versionId": "5b5fe3a8-a01c-489a-9474-beec9c0c4528",
         "event": "deactivated",
         "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
       }

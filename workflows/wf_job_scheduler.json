@@ -1,10 +1,10 @@
 {
-  "updatedAt": "2026-07-15T06:02:04.469Z",
+  "updatedAt": "2026-07-15T06:24:41.000Z",
   "createdAt": "2026-07-15T05:52:14.955Z",
   "id": "GyKBCiJ55I5WRCv3",
   "name": "DevOS - Job Scheduler",
   "description": null,
-  "active": false,
+  "active": true,
   "isArchived": false,
   "nodes": [
     {
@@ -335,16 +335,24 @@
     "executionOrder": "v1",
     "errorWorkflow": "46XH9LVBikCVx8Pf"
   },
-  "staticData": null,
+  "staticData": {
+    "node:Every 10 Minutes": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
   "meta": null,
   "nodeGroups": [],
   "pinData": null,
   "versionId": "c878f39d-da3e-4081-8e05-d5a966ec7fbe",
-  "activeVersionId": null,
+  "activeVersionId": "c878f39d-da3e-4081-8e05-d5a966ec7fbe",
   "versionCounter": 3,
-  "triggerCount": 0,
+  "triggerCount": 1,
   "sourceWorkflowId": null,
-  "tags": [],
   "shared": [
     {
       "updatedAt": "2026-07-15T05:52:14.957Z",
@@ -353,10 +361,10 @@
       "workflowId": "GyKBCiJ55I5WRCv3",
       "projectId": "5871NjOkq88dANw1",
       "project": {
-        "updatedAt": "2026-07-15T05:53:36.686Z",
+        "updatedAt": "2026-07-15T06:15:12.314Z",
         "createdAt": "2026-07-15T05:50:12.060Z",
         "id": "5871NjOkq88dANw1",
-        "name": "Riasad DevOS <riasad.claudepro@gmail.com>",
+        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
         "type": "personal",
         "icon": null,
         "description": null,
@@ -365,8 +373,342 @@
       }
     }
   ],
-  "versionMetadata": {
+  "tags": [],
+  "activeVersion": {
+    "updatedAt": "2026-07-15T06:02:04.469Z",
+    "createdAt": "2026-07-15T06:02:04.469Z",
+    "versionId": "c878f39d-da3e-4081-8e05-d5a966ec7fbe",
+    "workflowId": "GyKBCiJ55I5WRCv3",
+    "nodes": [
+      {
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "minutes",
+                "minutesInterval": 10
+              }
+            ]
+          }
+        },
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          0,
+          0
+        ],
+        "id": "e4000000-0000-0000-0000-000000000001",
+        "name": "Every 10 Minutes"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "wAN4Ngzg8RXb9ABM",
+            "mode": "list",
+            "cachedResultName": "scheduled_jobs",
+            "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          },
+          "matchType": "anyCondition",
+          "filters": {},
+          "returnAll": true,
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          220,
+          0
+        ],
+        "id": "e4000000-0000-0000-0000-000000000002",
+        "name": "Get All Scheduled Jobs"
+      },
+      {
+        "parameters": {
+          "jsCode": "const jobs = $input.all().map(item => item.json);\nconst now = new Date().toISOString();\n\nconst due = jobs.filter(j => {\n  const enabled = j.enabled === true || j.enabled === \"true\";\n  if (!enabled) return false;\n  if (!j.last_run_at) return true;\n  const hoursSince = (new Date(now) - new Date(j.last_run_at)) / (1000 * 60 * 60);\n  return hoursSince >= Number(j.interval_hours || 24);\n});\n\nif (due.length === 0) return [];\nreturn due.map(j => ({ json: { ...j, _run_at: now } }));"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "id": "e4000000-0000-0000-0000-000000000003",
+        "name": "Find Due Jobs"
+      },
+      {
+        "parameters": {
+          "jsCode": "const items = $input.all().map(item => item.json);\nconst missions = items.map(j => {\n  const randomId = Math.floor(100000 + Math.random() * 900000);\n  return {\n    mission_id: `M-${randomId}`,\n    command: j.command,\n    arguments: j.arguments,\n    project: \"DevelopmentOS\",\n    priority: j.priority || \"Low\",\n    status: \"Queued\",\n    created_at: j._run_at,\n    queued_at: j._run_at,\n    chat_id: j.chat_id,\n    user: \"Scheduler\",\n    retry_count: 0,\n    depends_on: \"\"\n  };\n});\nreturn missions.map(m => ({ json: m }));"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          660,
+          -100
+        ],
+        "id": "e4000000-0000-0000-0000-000000000004",
+        "name": "Build Mission From Job"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "dataTableId": {
+            "__rl": true,
+            "value": "2EOhTup2Imyr7hp3",
+            "mode": "list",
+            "cachedResultName": "missions",
+            "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          },
+          "columns": {
+            "mappingMode": "autoMapInputData",
+            "value": {},
+            "schema": [
+              {
+                "id": "mission_id",
+                "displayName": "mission_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "command",
+                "displayName": "command",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "arguments",
+                "displayName": "arguments",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "project",
+                "displayName": "project",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "priority",
+                "displayName": "priority",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "status",
+                "displayName": "status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "created_at",
+                "displayName": "created_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "queued_at",
+                "displayName": "queued_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "chat_id",
+                "displayName": "chat_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "number",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "user",
+                "displayName": "user",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "retry_count",
+                "displayName": "retry_count",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "number",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "depends_on",
+                "displayName": "depends_on",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          880,
+          -100
+        ],
+        "id": "e4000000-0000-0000-0000-000000000005",
+        "name": "Insert Missions"
+      },
+      {
+        "parameters": {
+          "resource": "row",
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "wAN4Ngzg8RXb9ABM",
+            "mode": "list",
+            "cachedResultName": "scheduled_jobs",
+            "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          },
+          "matchType": "anyCondition",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "job_id",
+                "condition": "eq",
+                "keyValue": "={{ $json.job_id }}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "last_run_at": "={{ $json._run_at }}"
+            },
+            "schema": [
+              {
+                "id": "last_run_at",
+                "displayName": "last_run_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          660,
+          100
+        ],
+        "id": "e4000000-0000-0000-0000-000000000006",
+        "name": "Update Job Last Run"
+      }
+    ],
+    "connections": {
+      "Every 10 Minutes": {
+        "main": [
+          [
+            {
+              "node": "Get All Scheduled Jobs",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Get All Scheduled Jobs": {
+        "main": [
+          [
+            {
+              "node": "Find Due Jobs",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Find Due Jobs": {
+        "main": [
+          [
+            {
+              "node": "Build Mission From Job",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Update Job Last Run",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Mission From Job": {
+        "main": [
+          [
+            {
+              "node": "Insert Missions",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Riasad DevOS",
     "name": null,
-    "description": null
+    "description": null,
+    "autosaved": false,
+    "workflowPublishHistory": []
   }
 }
