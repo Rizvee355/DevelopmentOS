@@ -72,6 +72,10 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
+# ─── D-06 working state (not history) ───────────────────────────
+_D06-STATUS.md
+_D06-REPORT.md
+
 # ─── Note for a fresh clone ──────────────────────────────────────────────
 # config.json is absent after cloning. agent.js:75 reads it at module load
 # with no try/catch, so the Host Agent EXITS rather than starting without
