@@ -1,0 +1,79 @@
+# DevelopmentOS — version control scope
+#
+# This repository is the CONTROL PLANE: n8n workflow definitions, the Host
+# Agent, and the docs describing them. It is deliberately NOT the runtime.
+# The n8n runtime and its canonical database live separately at D:\n8n-native
+# and are not tracked here.
+#
+# Its purpose is tamper detection on components that execute code on this
+# machine. Keep it clean.
+
+# ─── Secrets — never commit ──────────────────────────────────────────────
+# Unlabelled credential, 53 bytes. Distinct from the Host Agent and Telegram
+# tokens (hash-compared 2026-09-01); still unidentified.
+_secret.txt
+
+# Host Agent bearer token — authorises arbitrary code execution on this host.
+# Commit config.example.json instead; see the note at the bottom of this file.
+execution/host-agent/config.json
+execution/host-agent/config.json.bak-*
+
+# n8n DB exports: plaintext Telegram + Host Agent credentials in
+# credentials.json (4 identical copies), AES blobs in the .jsonl files.
+migration-exports/
+
+# n8n runtime backups: an `encryptionKey` file sitting next to the
+# database.sqlite it decrypts. Two such directories were deleted 2026-09-01;
+# this rule stops the pattern coming back.
+backups/n8n-native_*/
+
+# Belt-and-braces — catches credentials.json wherever it reappears.
+**/credentials.json
+*.key
+*.pem
+.env
+.env.*
+
+# ─── Runtime scratch at the repo root ────────────────────────────────────
+# Debug dumps and one-off probes from live troubleshooting. NOT the canonical
+# workflows — those live in workflows/. Note this does not match
+# wf_main_live.json / wf_main_v2.json, which are the current 168-node export
+# and ARE tracked.
+_*.json
+_fb_probe/
+_sched_test/
+act.json
+dts.json
+errs.json
+ex_recent.json
+exec*.json
+sched_*.json
+missions_all.json
+wf_err_live.json
+wf_verify.json
+poll_result.txt
+
+# ─── Logs and mutable runtime state ──────────────────────────────────────
+*.log
+logs/*
+!logs/README.md
+execution/host-agent/logs/
+execution/host-agent/runner-stats.json
+
+# ─── Session / tooling state ─────────────────────────────────────────────
+.remember/
+
+# ─── Node ────────────────────────────────────────────────────────────────
+node_modules/
+npm-debug.log*
+
+# ─── OS ──────────────────────────────────────────────────────────────────
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ─── Note for a fresh clone ──────────────────────────────────────────────
+# config.json is absent after cloning. agent.js:75 reads it at module load
+# with no try/catch, so the Host Agent EXITS rather than starting without
+# authentication. This is fail-closed and intentional. Copy
+# config.example.json to config.json and supply a real token to run it.

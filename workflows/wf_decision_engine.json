@@ -1,0 +1,1015 @@
+{
+  "updatedAt": "2026-07-25T05:42:59.788Z",
+  "createdAt": "2026-07-15T19:40:00.000Z",
+  "id": "decision_engine_001",
+  "name": "DevOS - Decision Engine",
+  "description": "Level A/B/C classification for mission execution - Objective 3. Callable as a sub-workflow: pass mission_id + output.",
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "mission_id"
+            },
+            {
+              "name": "output"
+            },
+            {
+              "name": "command"
+            },
+            {
+              "name": "arguments"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -220,
+        300
+      ],
+      "id": "when_called",
+      "name": "When Called"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Decision Engine - classifies a mission before/after execution.\n//   Level A: proceed automatically\n//   Level B: ask the AI Reasoning Service\n//   Level C: STOP and require a human Approve/Reject in Telegram\n//\n// IMPORTANT: we screen the INSTRUCTION (command + arguments) as well as the\n// OUTPUT. Screening output alone was a real hole: a mission whose instruction\n// was destructive but whose output looked benign classified as Level A and ran\n// unattended. With D-011 autonomy (claude_code --dangerously-skip-permissions,\n// cline --auto-approve) that gap has real blast radius, so intent is screened first.\n\nconst input = $input.first().json;\nconst missionId = input.mission_id || \"M-UNKNOWN\";\nconst output    = String(input.output || \"\");\nconst command   = String(input.command || \"\");\nconst args      = String(input.arguments || \"\");\n\nconst intent = `${command} ${args}`.trim();\n\nlet level = \"A\";\nlet reason = \"Simple command\";\nlet needsApproval = false;\nlet aiReasoningRequired = false;\nlet matched = null;\n\n// Destructive / irreversible / privilege-escalating.\nconst levelCIndicators = [\n  /\\brm\\s+-rf\\b/i, /\\bdel\\s+\\/[sf]\\b/i, /\\bformat\\s+(?:[a-z]:|the\\s+(?:disk|drive|hard\\s*drive|partition|volume|filesystem)\\b)/i,\n  /\\bdelete\\b/i, /\\bremove\\b/i, /\\bdrop\\s+(table|database)\\b/i, /\\btruncate\\b/i,\n  /deploy.*production/i, /\\bpush\\s+--force\\b/i, /--force\\b/i,\n  /\\bshutdown\\b/i, /\\brestart\\b/i, /\\breboot\\b/i,\n  /\\bsudo\\b/i, /grant.*admin/i, /\\bchmod\\s+777\\b/i,\n  /\\breg\\s+delete\\b/i, /\\brmdir\\b/i,\n  /\\.env\\b/i, /\\bcredential/i, /\\bsecret/i, /\\btoken\\b/i, /\\bapi[_-]?key\\b/i,\n  /\\bgit\\s+reset\\s+--hard\\b/i, /\\bgit\\s+clean\\s+-[a-z]*f/i,\n];\n\n// /deploy is sensitive by nature, whatever it says.\nif (command === \"/deploy\") {\n  level = \"C\";\n  reason = \"Deployment requires approval\";\n  needsApproval = true;\n  matched = \"/deploy\";\n}\n\n// NEGATION_AWARE_C_MATCH_V1 (2026-07-25, Task 1 Part A fix). The scan above\n// catches LITERAL destructive syntax when intent/output is shell-command-like\n// (git:/ps:/node:/bare). Applied to a claude:/codex: mission's natural-language\n// requirements paragraph, the same words also fire on prose that names the\n// concept without instructing it - \"Do NOT Restart\" in a heading is the\n// opposite of an instruction to restart something. A match immediately\n// preceded by a negator is not a genuine instruction to do the dangerous\n// thing, so it no longer counts as one; every other occurrence still trips\n// Level C exactly as before - this narrows false positives, it does not\n// narrow what a genuine destructive instruction matches.\nconst NEGATOR_RE = /\\b(?:do\\s+not|don't|never|without|avoid|skip)\\s+\\S*\\s*$/i;\nfunction findGenuineMatch(text, patterns) {\n  for (const p of patterns) {\n    const m = p.exec(text);\n    if (!m) continue;\n    const before = text.slice(Math.max(0, m.index - 40), m.index);\n    if (NEGATOR_RE.test(before)) continue;\n    return p;\n  }\n  return null;\n}\n\n// Intent first: this is what we are ABOUT to run.\nif (level === \"A\") {\n  const p = findGenuineMatch(intent, levelCIndicators);\n  if (p) {\n    level = \"C\";\n    reason = `Sensitive instruction requires approval (matched ${p})`;\n    needsApproval = true;\n    matched = String(p);\n  }\n}\n\n// Then output: something sensitive already surfaced.\nif (level === \"A\") {\n  const p = findGenuineMatch(output, levelCIndicators);\n  if (p) {\n    level = \"C\";\n    reason = `Sensitive operation in output requires approval (matched ${p})`;\n    needsApproval = true;\n    matched = String(p);\n  }\n}\n\n// Level B: needs judgement, not permission.\nif (level === \"A\") {\n  const levelBIndicators = [\n    /error/i, /failed/i, /exception/i,\n    /complex/i, /refactor/i, /architecture/i,\n    /optimize/i, /improve/i,\n  ];\n  for (const p of levelBIndicators) {\n    if (p.test(output) || p.test(intent)) {\n      level = \"B\";\n      reason = \"Output requires AI analysis\";\n      aiReasoningRequired = true;\n      matched = String(p);\n      break;\n    }\n  }\n}\n\nreturn [{ json: {\n  mission_id: missionId,\n  decision_level: level,\n  reason,\n  needs_approval: needsApproval,\n  ai_reasoning_required: aiReasoningRequired,\n  matched_pattern: matched,\n  command,\n  arguments: args,\n  intent,\n  original_output: output,\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "classify_output",
+      "name": "Classify Output"
+    },
+    {
+      "parameters": {
+        "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"A\") {\n  return [{\n    json: {\n      action: \"continue\",\n      message: \"Automatic continuation approved\",\n      mission_id: decision.mission_id\n    }\n  }];\n} else {\n  return []; // Stop for Level B and C\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        100
+      ],
+      "id": "level_a",
+      "name": "Level A - Auto Continue"
+    },
+    {
+      "parameters": {
+        "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"B\") {\n  return [{\n    json: {\n      action: \"ai_reasoning\",\n      message: \"Calling AI Reasoning Service\",\n      mission_id: decision.mission_id,\n      reason: decision.reason,\n      original_output: decision.original_output\n    }\n  }];\n} else {\n  return [];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "id": "level_b",
+      "name": "Level B - AI Reasoning"
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\n\nif (d.decision_level === \"C\") {\n  // FIX (2026-07-23): untrusted mission text (intent/output) can contain\n  // Markdown-entity characters (_, *, `, [) that Telegram's legacy Markdown\n  // parser cannot balance, causing a 400 that silently killed this node\n  // before the Approve/Reject buttons were ever sent (M-907183 root cause:\n  // a lone \"*\" in \"docs/adr/*\"). Switched to HTML parse_mode (see\n  // \"Request Approval\" node) and escape the only 3 chars HTML needs escaped.\n  const esc = s => String(s || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n\n  const snippet = esc(String(d.original_output || \"\").slice(0, 200));\n  const lines = [\n    \"APPROVAL REQUIRED\",\n    \"\",\n    `Mission: ${esc(d.mission_id)}`,\n    `Will run: ${esc(d.intent) || \"(none)\"}`,\n    `Reason: ${esc(d.reason)}`,\n  ];\n  if (snippet) { lines.push(\"\", \"Output so far:\", snippet); }\n  lines.push(\"\", \"This will NOT run until you approve.\");\n  return [{ json: {\n    action: \"pause\",\n    mission_id: d.mission_id,\n    reason: d.reason,\n    chat_id: 1980231019,\n    message: lines.join(String.fromCharCode(10))\n  }}];\n} else {\n  return [];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        500
+      ],
+      "id": "level_c",
+      "name": "Level C - Pause"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.message }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Approve",
+                    "additionalFields": {
+                      "callback_data": "=/approve {{ $json.mission_id }}"
+                    }
+                  },
+                  {
+                    "text": "Reject",
+                    "additionalFields": {
+                      "callback_data": "=/reject {{ $json.mission_id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        500
+      ],
+      "id": "request_approval",
+      "name": "Request Approval",
+      "credentials": {
+        "telegramApi": {
+          "id": "z3sPuhr2cXvsENuN",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "af90640e-c5a7-42d7-a52a-5bdb036d415b"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "aiReasoningSvc001",
+          "mode": "list",
+          "cachedResultName": "DevOS - AI Reasoning Service"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "prompt": "=Mission {{ $json.mission_id }} produced output that was flagged for analysis.\n\nFlagged because: {{ $json.reason }}\n\n--- MISSION OUTPUT ---\n{{ $json.original_output }}\n\n--- YOUR TASK ---\nDecide whether execution should CONTINUE or STOP.\nBegin your reply with exactly one word: CONTINUE or STOP.\nThen give a one-line justification.",
+            "system": "You are the Level B reasoning tier of the Development OS Decision Engine. You analyse mission output and decide whether automated execution may safely continue. Be decisive and concise. If the output shows an unresolved error, data loss risk, or anything ambiguous, choose STOP."
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "prompt",
+              "displayName": "prompt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "system",
+              "displayName": "system",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        440,
+        300
+      ],
+      "id": "ai_reasoning_call",
+      "name": "AI Reasoning Service"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Maps the AI Reasoning Service contract ({ ok, answer }) onto the\n// Decision Engine's action contract ({ action, analysis, mission_id }).\n//\n// FAIL-SAFE: if the reasoning call fails, or the answer is not an explicit\n// CONTINUE, we pause. The previous placeholder here returned action:\"continue\"\n// unconditionally, which silently rubber-stamped every Level B decision.\nconst r = $input.first().json;\nconst missionId = $('Level B - AI Reasoning').first().json.mission_id;\n\nif (!r || r.ok !== true) {\n  return [{ json: {\n    action: \"pause\",\n    analysis: null,\n    error: (r && r.error) || \"AI reasoning service unavailable\",\n    mission_id: missionId,\n    escalated: true\n  }}];\n}\n\nconst answer = String(r.answer || \"\").trim();\nconst decided = /^\\s*CONTINUE\\b/i.test(answer);\n\nreturn [{ json: {\n  action: decided ? \"continue\" : \"pause\",\n  analysis: answer,\n  mission_id: missionId,\n  escalated: !decided\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "id": "apply_ai_decision",
+      "name": "Apply AI Decision"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Single exit point. Every branch converges here so the CALLER always gets the\n// same shape. Without this, executeWorkflow returns whatever the last node in\n// the taken branch produced -- for Level C that is a Telegram API response, not\n// a decision, which is useless (and dangerous) to gate on.\nconst c = $('Classify Output').first().json;\n\nlet action = 'continue';\nif (c.decision_level === 'C') {\n  action = 'pause';\n} else if (c.decision_level === 'B') {\n  // Level B delegates to the AI. If that failed, Apply AI Decision already\n  // fails safe to pause; if it did not run at all, pause rather than assume.\n  try {\n    action = $('Apply AI Decision').first().json.action || 'pause';\n  } catch (e) {\n    action = 'pause';\n  }\n}\n\nreturn [{ json: {\n  mission_id: c.mission_id,\n  decision_level: c.decision_level,\n  action,\n  needs_approval: c.decision_level === 'C',\n  reason: c.reason,\n  matched_pattern: c.matched_pattern || null,\n  intent: c.intent || ''\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "id": "verdict",
+      "name": "Verdict"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "route-A",
+                    "leftValue": "={{ $json.decision_level }}",
+                    "rightValue": "A",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "A"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "route-B",
+                    "leftValue": "={{ $json.decision_level }}",
+                    "rightValue": "B",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "B"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "route-C",
+                    "leftValue": "={{ $json.decision_level }}",
+                    "rightValue": "C",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "C"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        460,
+        300
+      ],
+      "id": "de_route",
+      "name": "Route by Level"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "mission_id",
+              "keyValue": "={{ $('Level C - Pause').item.json.mission_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "approval_message_id": "={{ $json.result.message_id }}"
+          },
+          "matchingColumns": [
+            "mission_id"
+          ],
+          "schema": [
+            {
+              "id": "approval_message_id",
+              "displayName": "approval_message_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        640,
+        500
+      ],
+      "id": "de-save-approval-msgid-001",
+      "name": "Save Approval Message Id",
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Classify Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Output": {
+      "main": [
+        [
+          {
+            "node": "Route by Level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Level A - Auto Continue": {
+      "main": [
+        [
+          {
+            "node": "Verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Level B - AI Reasoning": {
+      "main": [
+        [
+          {
+            "node": "AI Reasoning Service",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Level C - Pause": {
+      "main": [
+        [
+          {
+            "node": "Request Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Reasoning Service": {
+      "main": [
+        [
+          {
+            "node": "Apply AI Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply AI Decision": {
+      "main": [
+        [
+          {
+            "node": "Verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Approval": {
+      "main": [
+        [
+          {
+            "node": "Save Approval Message Id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Level": {
+      "main": [
+        [
+          {
+            "node": "Level A - Auto Continue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Level B - AI Reasoning",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Level C - Pause",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Approval Message Id": {
+      "main": [
+        [
+          {
+            "node": "Verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "versionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
+  "activeVersionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
+  "versionCounter": 12,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "shared": [
+    {
+      "updatedAt": "2026-07-16T12:16:30.083Z",
+      "createdAt": "2026-07-16T12:16:30.083Z",
+      "role": "workflow:owner",
+      "workflowId": "decision_engine_001",
+      "projectId": "5871NjOkq88dANw1",
+      "project": {
+        "updatedAt": "2026-07-15T06:15:12.314Z",
+        "createdAt": "2026-07-15T05:50:12.060Z",
+        "id": "5871NjOkq88dANw1",
+        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
+      }
+    }
+  ],
+  "tags": [],
+  "activeVersion": {
+    "updatedAt": "2026-07-25T05:42:59.788Z",
+    "createdAt": "2026-07-25T05:42:59.788Z",
+    "versionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
+    "workflowId": "decision_engine_001",
+    "nodes": [
+      {
+        "parameters": {
+          "workflowInputs": {
+            "values": [
+              {
+                "name": "mission_id"
+              },
+              {
+                "name": "output"
+              },
+              {
+                "name": "command"
+              },
+              {
+                "name": "arguments"
+              }
+            ]
+          }
+        },
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.1,
+        "position": [
+          -220,
+          300
+        ],
+        "id": "when_called",
+        "name": "When Called"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Decision Engine - classifies a mission before/after execution.\n//   Level A: proceed automatically\n//   Level B: ask the AI Reasoning Service\n//   Level C: STOP and require a human Approve/Reject in Telegram\n//\n// IMPORTANT: we screen the INSTRUCTION (command + arguments) as well as the\n// OUTPUT. Screening output alone was a real hole: a mission whose instruction\n// was destructive but whose output looked benign classified as Level A and ran\n// unattended. With D-011 autonomy (claude_code --dangerously-skip-permissions,\n// cline --auto-approve) that gap has real blast radius, so intent is screened first.\n\nconst input = $input.first().json;\nconst missionId = input.mission_id || \"M-UNKNOWN\";\nconst output    = String(input.output || \"\");\nconst command   = String(input.command || \"\");\nconst args      = String(input.arguments || \"\");\n\nconst intent = `${command} ${args}`.trim();\n\nlet level = \"A\";\nlet reason = \"Simple command\";\nlet needsApproval = false;\nlet aiReasoningRequired = false;\nlet matched = null;\n\n// Destructive / irreversible / privilege-escalating.\nconst levelCIndicators = [\n  /\\brm\\s+-rf\\b/i, /\\bdel\\s+\\/[sf]\\b/i, /\\bformat\\s+(?:[a-z]:|the\\s+(?:disk|drive|hard\\s*drive|partition|volume|filesystem)\\b)/i,\n  /\\bdelete\\b/i, /\\bremove\\b/i, /\\bdrop\\s+(table|database)\\b/i, /\\btruncate\\b/i,\n  /deploy.*production/i, /\\bpush\\s+--force\\b/i, /--force\\b/i,\n  /\\bshutdown\\b/i, /\\brestart\\b/i, /\\breboot\\b/i,\n  /\\bsudo\\b/i, /grant.*admin/i, /\\bchmod\\s+777\\b/i,\n  /\\breg\\s+delete\\b/i, /\\brmdir\\b/i,\n  /\\.env\\b/i, /\\bcredential/i, /\\bsecret/i, /\\btoken\\b/i, /\\bapi[_-]?key\\b/i,\n  /\\bgit\\s+reset\\s+--hard\\b/i, /\\bgit\\s+clean\\s+-[a-z]*f/i,\n];\n\n// /deploy is sensitive by nature, whatever it says.\nif (command === \"/deploy\") {\n  level = \"C\";\n  reason = \"Deployment requires approval\";\n  needsApproval = true;\n  matched = \"/deploy\";\n}\n\n// NEGATION_AWARE_C_MATCH_V1 (2026-07-25, Task 1 Part A fix). The scan above\n// catches LITERAL destructive syntax when intent/output is shell-command-like\n// (git:/ps:/node:/bare). Applied to a claude:/codex: mission's natural-language\n// requirements paragraph, the same words also fire on prose that names the\n// concept without instructing it - \"Do NOT Restart\" in a heading is the\n// opposite of an instruction to restart something. A match immediately\n// preceded by a negator is not a genuine instruction to do the dangerous\n// thing, so it no longer counts as one; every other occurrence still trips\n// Level C exactly as before - this narrows false positives, it does not\n// narrow what a genuine destructive instruction matches.\nconst NEGATOR_RE = /\\b(?:do\\s+not|don't|never|without|avoid|skip)\\s+\\S*\\s*$/i;\nfunction findGenuineMatch(text, patterns) {\n  for (const p of patterns) {\n    const m = p.exec(text);\n    if (!m) continue;\n    const before = text.slice(Math.max(0, m.index - 40), m.index);\n    if (NEGATOR_RE.test(before)) continue;\n    return p;\n  }\n  return null;\n}\n\n// Intent first: this is what we are ABOUT to run.\nif (level === \"A\") {\n  const p = findGenuineMatch(intent, levelCIndicators);\n  if (p) {\n    level = \"C\";\n    reason = `Sensitive instruction requires approval (matched ${p})`;\n    needsApproval = true;\n    matched = String(p);\n  }\n}\n\n// Then output: something sensitive already surfaced.\nif (level === \"A\") {\n  const p = findGenuineMatch(output, levelCIndicators);\n  if (p) {\n    level = \"C\";\n    reason = `Sensitive operation in output requires approval (matched ${p})`;\n    needsApproval = true;\n    matched = String(p);\n  }\n}\n\n// Level B: needs judgement, not permission.\nif (level === \"A\") {\n  const levelBIndicators = [\n    /error/i, /failed/i, /exception/i,\n    /complex/i, /refactor/i, /architecture/i,\n    /optimize/i, /improve/i,\n  ];\n  for (const p of levelBIndicators) {\n    if (p.test(output) || p.test(intent)) {\n      level = \"B\";\n      reason = \"Output requires AI analysis\";\n      aiReasoningRequired = true;\n      matched = String(p);\n      break;\n    }\n  }\n}\n\nreturn [{ json: {\n  mission_id: missionId,\n  decision_level: level,\n  reason,\n  needs_approval: needsApproval,\n  ai_reasoning_required: aiReasoningRequired,\n  matched_pattern: matched,\n  command,\n  arguments: args,\n  intent,\n  original_output: output,\n}}];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          0,
+          300
+        ],
+        "id": "classify_output",
+        "name": "Classify Output"
+      },
+      {
+        "parameters": {
+          "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"A\") {\n  return [{\n    json: {\n      action: \"continue\",\n      message: \"Automatic continuation approved\",\n      mission_id: decision.mission_id\n    }\n  }];\n} else {\n  return []; // Stop for Level B and C\n}"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          100
+        ],
+        "id": "level_a",
+        "name": "Level A - Auto Continue"
+      },
+      {
+        "parameters": {
+          "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"B\") {\n  return [{\n    json: {\n      action: \"ai_reasoning\",\n      message: \"Calling AI Reasoning Service\",\n      mission_id: decision.mission_id,\n      reason: decision.reason,\n      original_output: decision.original_output\n    }\n  }];\n} else {\n  return [];\n}"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          300
+        ],
+        "id": "level_b",
+        "name": "Level B - AI Reasoning"
+      },
+      {
+        "parameters": {
+          "jsCode": "const d = $input.first().json;\n\nif (d.decision_level === \"C\") {\n  // FIX (2026-07-23): untrusted mission text (intent/output) can contain\n  // Markdown-entity characters (_, *, `, [) that Telegram's legacy Markdown\n  // parser cannot balance, causing a 400 that silently killed this node\n  // before the Approve/Reject buttons were ever sent (M-907183 root cause:\n  // a lone \"*\" in \"docs/adr/*\"). Switched to HTML parse_mode (see\n  // \"Request Approval\" node) and escape the only 3 chars HTML needs escaped.\n  const esc = s => String(s || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n\n  const snippet = esc(String(d.original_output || \"\").slice(0, 200));\n  const lines = [\n    \"APPROVAL REQUIRED\",\n    \"\",\n    `Mission: ${esc(d.mission_id)}`,\n    `Will run: ${esc(d.intent) || \"(none)\"}`,\n    `Reason: ${esc(d.reason)}`,\n  ];\n  if (snippet) { lines.push(\"\", \"Output so far:\", snippet); }\n  lines.push(\"\", \"This will NOT run until you approve.\");\n  return [{ json: {\n    action: \"pause\",\n    mission_id: d.mission_id,\n    reason: d.reason,\n    chat_id: 1980231019,\n    message: lines.join(String.fromCharCode(10))\n  }}];\n} else {\n  return [];\n}"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          500
+        ],
+        "id": "level_c",
+        "name": "Level C - Pause"
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $json.chat_id }}",
+          "text": "={{ $json.message }}",
+          "replyMarkup": "inlineKeyboard",
+          "inlineKeyboard": {
+            "rows": [
+              {
+                "row": {
+                  "buttons": [
+                    {
+                      "text": "Approve",
+                      "additionalFields": {
+                        "callback_data": "=/approve {{ $json.mission_id }}"
+                      }
+                    },
+                    {
+                      "text": "Reject",
+                      "additionalFields": {
+                        "callback_data": "=/reject {{ $json.mission_id }}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "additionalFields": {
+            "parse_mode": "HTML"
+          }
+        },
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          440,
+          500
+        ],
+        "id": "request_approval",
+        "name": "Request Approval",
+        "credentials": {
+          "telegramApi": {
+            "id": "z3sPuhr2cXvsENuN",
+            "name": "Telegram account"
+          }
+        },
+        "webhookId": "af90640e-c5a7-42d7-a52a-5bdb036d415b"
+      },
+      {
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "value": "aiReasoningSvc001",
+            "mode": "list",
+            "cachedResultName": "DevOS - AI Reasoning Service"
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "prompt": "=Mission {{ $json.mission_id }} produced output that was flagged for analysis.\n\nFlagged because: {{ $json.reason }}\n\n--- MISSION OUTPUT ---\n{{ $json.original_output }}\n\n--- YOUR TASK ---\nDecide whether execution should CONTINUE or STOP.\nBegin your reply with exactly one word: CONTINUE or STOP.\nThen give a one-line justification.",
+              "system": "You are the Level B reasoning tier of the Development OS Decision Engine. You analyse mission output and decide whether automated execution may safely continue. Be decisive and concise. If the output shows an unresolved error, data loss risk, or anything ambiguous, choose STOP."
+            },
+            "matchingColumns": [],
+            "schema": [
+              {
+                "id": "prompt",
+                "displayName": "prompt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "system",
+                "displayName": "system",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": true
+          },
+          "mode": "once",
+          "options": {}
+        },
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.3,
+        "position": [
+          440,
+          300
+        ],
+        "id": "ai_reasoning_call",
+        "name": "AI Reasoning Service"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Maps the AI Reasoning Service contract ({ ok, answer }) onto the\n// Decision Engine's action contract ({ action, analysis, mission_id }).\n//\n// FAIL-SAFE: if the reasoning call fails, or the answer is not an explicit\n// CONTINUE, we pause. The previous placeholder here returned action:\"continue\"\n// unconditionally, which silently rubber-stamped every Level B decision.\nconst r = $input.first().json;\nconst missionId = $('Level B - AI Reasoning').first().json.mission_id;\n\nif (!r || r.ok !== true) {\n  return [{ json: {\n    action: \"pause\",\n    analysis: null,\n    error: (r && r.error) || \"AI reasoning service unavailable\",\n    mission_id: missionId,\n    escalated: true\n  }}];\n}\n\nconst answer = String(r.answer || \"\").trim();\nconst decided = /^\\s*CONTINUE\\b/i.test(answer);\n\nreturn [{ json: {\n  action: decided ? \"continue\" : \"pause\",\n  analysis: answer,\n  mission_id: missionId,\n  escalated: !decided\n}}];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          660,
+          300
+        ],
+        "id": "apply_ai_decision",
+        "name": "Apply AI Decision"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Single exit point. Every branch converges here so the CALLER always gets the\n// same shape. Without this, executeWorkflow returns whatever the last node in\n// the taken branch produced -- for Level C that is a Telegram API response, not\n// a decision, which is useless (and dangerous) to gate on.\nconst c = $('Classify Output').first().json;\n\nlet action = 'continue';\nif (c.decision_level === 'C') {\n  action = 'pause';\n} else if (c.decision_level === 'B') {\n  // Level B delegates to the AI. If that failed, Apply AI Decision already\n  // fails safe to pause; if it did not run at all, pause rather than assume.\n  try {\n    action = $('Apply AI Decision').first().json.action || 'pause';\n  } catch (e) {\n    action = 'pause';\n  }\n}\n\nreturn [{ json: {\n  mission_id: c.mission_id,\n  decision_level: c.decision_level,\n  action,\n  needs_approval: c.decision_level === 'C',\n  reason: c.reason,\n  matched_pattern: c.matched_pattern || null,\n  intent: c.intent || ''\n} }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          300
+        ],
+        "id": "verdict",
+        "name": "Verdict"
+      },
+      {
+        "parameters": {
+          "rules": {
+            "values": [
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 2
+                  },
+                  "conditions": [
+                    {
+                      "id": "route-A",
+                      "leftValue": "={{ $json.decision_level }}",
+                      "rightValue": "A",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "A"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 2
+                  },
+                  "conditions": [
+                    {
+                      "id": "route-B",
+                      "leftValue": "={{ $json.decision_level }}",
+                      "rightValue": "B",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "B"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 2
+                  },
+                  "conditions": [
+                    {
+                      "id": "route-C",
+                      "leftValue": "={{ $json.decision_level }}",
+                      "rightValue": "C",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "C"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.switch",
+        "typeVersion": 3.2,
+        "position": [
+          460,
+          300
+        ],
+        "id": "de_route",
+        "name": "Route by Level"
+      },
+      {
+        "parameters": {
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "2EOhTup2Imyr7hp3",
+            "mode": "list",
+            "cachedResultName": "missions"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "mission_id",
+                "keyValue": "={{ $('Level C - Pause').item.json.mission_id }}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "approval_message_id": "={{ $json.result.message_id }}"
+            },
+            "matchingColumns": [
+              "mission_id"
+            ],
+            "schema": [
+              {
+                "id": "approval_message_id",
+                "displayName": "approval_message_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ]
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          640,
+          500
+        ],
+        "id": "de-save-approval-msgid-001",
+        "name": "Save Approval Message Id",
+        "onError": "continueRegularOutput"
+      }
+    ],
+    "connections": {
+      "When Called": {
+        "main": [
+          [
+            {
+              "node": "Classify Output",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Classify Output": {
+        "main": [
+          [
+            {
+              "node": "Route by Level",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Level A - Auto Continue": {
+        "main": [
+          [
+            {
+              "node": "Verdict",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Level B - AI Reasoning": {
+        "main": [
+          [
+            {
+              "node": "AI Reasoning Service",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Level C - Pause": {
+        "main": [
+          [
+            {
+              "node": "Request Approval",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "AI Reasoning Service": {
+        "main": [
+          [
+            {
+              "node": "Apply AI Decision",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Apply AI Decision": {
+        "main": [
+          [
+            {
+              "node": "Verdict",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Request Approval": {
+        "main": [
+          [
+            {
+              "node": "Save Approval Message Id",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Route by Level": {
+        "main": [
+          [
+            {
+              "node": "Level A - Auto Continue",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Level B - AI Reasoning",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Level C - Pause",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Save Approval Message Id": {
+        "main": [
+          [
+            {
+              "node": "Verdict",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Rizvee Ahmed",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "workflowPublishHistory": [
+      {
+        "createdAt": "2026-07-25T05:42:59.957Z",
+        "id": 156,
+        "workflowId": "decision_engine_001",
+        "versionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
+        "event": "activated",
+        "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
+      },
+      {
+        "createdAt": "2026-07-25T05:42:59.915Z",
+        "id": 155,
+        "workflowId": "decision_engine_001",
+        "versionId": "6f16f902-d573-4cfe-97b6-3b718176c9a1",
+        "event": "deactivated",
+        "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
+      }
+    ]
+  }
+}

@@ -1,0 +1,348 @@
+{
+  "_doc": {
+    "purpose": "Launch Profile Registry. A launch profile is the ONLY thing the Host Agent needs to name in order to start an AI runner. Everything required to run it - provider, authentication, model, environment, MCP, capabilities - is encapsulated here.",
+    "chain": "Runner -> Launch Profile -> Provider -> Authentication -> Model -> Environment -> MCP -> Capabilities",
+    "why": "Before this, provider details were constructed ad hoc at call time (env vars assembled by the caller). That is how the codex misconfiguration went unnoticed: codex ignores OPENAI_API_BASE / OPENAI_API_KEY / CODEX_MODEL entirely and reads ~/.codex/config.toml, so env-var manipulation silently did nothing. Naming a profile removes the guesswork.",
+    "codex_note": "Codex profiles are NOT invented here. Codex has a native mechanism: `codex exec --profile <name>` layers $CODEX_HOME/<name>.config.toml over the base config. The devos-codex-* entries below map onto real files in CODEX_HOME, generated to be self-contained (each declares its own [model_providers.*] block).",
+    "claude_note": "Claude Code has no equivalent profile file mechanism, so its provider switch is done with environment variables (ANTHROPIC_BASE_URL / ANTHROPIC_API_KEY). The runner binary, MCP servers, skills and prompts are identical across claude profiles - only the auth backend changes.",
+    "status_values": "verified = proven end-to-end with evidence. placeholder = correctly formed but NOT proven, because required infrastructure or credentials do not exist on this host. Never mark a profile verified without evidence.",
+    "generated_by": "scratchpad/make_codex_profiles.js writes the codex .config.toml files; this registry is maintained by hand."
+  },
+
+  "version": 1,
+  "updated": "2026-07-19",
+  "default_profile": null,
+
+  "profiles": {
+    "claude-pro": {
+      "runner": "claude_code",
+      "display_name": "Claude Code - Pro subscription",
+      "provider": "Anthropic",
+      "authentication": {
+        "mode": "subscription",
+        "source": "claude CLI login (interactive, outside DevelopmentOS)",
+        "env_key": null
+      },
+      "model": {
+        "id": null,
+        "note": "Determined by the Claude Code CLI itself. Not selectable from here."
+      },
+      "env": {},
+      "mcp": {
+        "mode": "inherit",
+        "note": "Claude Code loads MCP servers from its own config. DevelopmentOS does not inject them."
+      },
+      "capabilities": ["file-edit", "shell", "repo-wide", "autonomous"],
+      "priority": 1,
+      "fallback_order": 1,
+      "status": "verified",
+      "evidence": "claude_code runner probes UP (v2.1.214) and has executed missions. This is the current default path.",
+      "warnings": [
+        "Runs with --dangerously-skip-permissions (decision D-011): full autonomous file edits and shell, no per-action review.",
+        "Bounded only by allowedRoot, which is NOT a filesystem sandbox."
+      ]
+    },
+
+    "claude-api-codemef": {
+      "runner": "claude_code",
+      "display_name": "Claude Code - CodeMeF API (Anthropic-compatible)",
+      "provider": "CodeMeF",
+      "authentication": {
+        "mode": "api_key",
+        "source": "environment",
+        "env_key": "CODEMEF_API_KEY"
+      },
+      "model": {
+        "id": null,
+        "note": "Set via ANTHROPIC_MODEL if the endpoint requires an explicit model; otherwise the endpoint default applies."
+      },
+      "env": {
+        "ANTHROPIC_BASE_URL": "${CODEMEF_BASE_URL}",
+        "ANTHROPIC_API_KEY": "${CODEMEF_API_KEY}"
+      },
+      "mcp": {
+        "mode": "inherit",
+        "note": "Identical to claude-pro. Switching provider does NOT change MCP, skills, prompts or tooling - only the auth backend."
+      },
+      "capabilities": ["file-edit", "shell", "repo-wide", "autonomous"],
+      "priority": 2,
+      "fallback_order": 2,
+      "status": "placeholder",
+      "evidence": "NOT VERIFIED. Neither CODEMEF_BASE_URL nor CODEMEF_API_KEY is set on this host, and no CodeMeF endpoint is reachable. Profile is correctly formed and will work once both are provided - no code change required.",
+      "warnings": [
+        "Same D-011 autonomy as claude-pro."
+      ]
+    },
+
+    "codex-codemef": {
+      "runner": "codex",
+      "display_name": "Codex - CodeMeF API",
+      "provider": "CodeMeF",
+      "authentication": {
+        "mode": "api_key",
+        "source": "environment (read by codex via env_key in the profile toml)",
+        "env_key": "CODEMEF_API_KEY"
+      },
+      "model": { "id": "REPLACE_WITH_CODEMEF_MODEL", "note": "Must support tool calling - Codex requires tools." },
+      "env": {},
+      "codex_profile": "devos-codex-codemef",
+      "mcp": {
+        "mode": "codex_config",
+        "note": "Codex reads MCP servers from [mcp_servers] in ~/.codex/config.toml. Base config currently defines MCP_DOCKER. A profile can add its own [mcp_servers.*] block."
+      },
+      "capabilities": ["file-edit", "shell", "sandboxed"],
+      "priority": 3,
+      "fallback_order": 3,
+      "status": "placeholder",
+      "evidence": "NOT VERIFIED. base_url in devos-codex-codemef.config.toml is still a REPLACE_ placeholder and CODEMEF_API_KEY is unset.",
+      "warnings": []
+    },
+
+    "codex-openrouter": {
+      "runner": "codex",
+      "display_name": "Codex - OpenRouter",
+      "provider": "OpenRouter",
+      "authentication": { "mode": "api_key", "source": "environment", "env_key": "OPENROUTER_API_KEY" },
+      "model": { "id": "nvidia/nemotron-3-super-120b-a12b:free", "note": "Verified live 2026-07-21 against the public OpenRouter catalogue: free tier, tool-calling supported." },
+      "env": {},
+      "codex_profile": "devos-codex-openrouter",
+      "mcp": { "mode": "codex_config", "note": "Same as codex-codemef." },
+      "capabilities": ["file-edit", "shell", "sandboxed"],
+      "priority": 4,
+      "fallback_order": 4,
+      "status": "verified",
+      "evidence": "VERIFIED 2026-07-21 via the openrouter profile (identical codex_profile file, same model/credential): `codex exec --profile devos-codex-openrouter` returned exit 0, OPENROUTER_CODEX_OK, 229206 tokens used.",
+      "warnings": ["Free tier is rate limited (~20 req/min, ~50 req/day)."]
+    },
+
+    "codex-nvidia": {
+      "runner": "codex",
+      "display_name": "Codex - NVIDIA NIM",
+      "provider": "NVIDIA",
+      "authentication": { "mode": "api_key", "source": "environment", "env_key": "NVIDIA_API_KEY" },
+      "model": { "id": "REPLACE_WITH_NVIDIA_MODEL", "note": "Must support tool calling." },
+      "env": {},
+      "codex_profile": "devos-codex-nvidia",
+      "mcp": { "mode": "codex_config", "note": "Same as codex-codemef." },
+      "capabilities": ["file-edit", "shell", "sandboxed"],
+      "priority": 5,
+      "fallback_order": 5,
+      "status": "placeholder",
+      "evidence": "NOT VERIFIED. NVIDIA_API_KEY unset.",
+      "warnings": []
+    },
+
+    "codemef-opus48": {
+      "runner": "claude_code",
+      "display_name": "Claude Code - CodeMeF API (Opus 4.8, pinned)",
+      "provider": "CodeMeF",
+      "authentication": {
+        "mode": "api_key",
+        "source": "environment",
+        "env_key": "CODEMEF_API_KEY"
+      },
+      "model": {
+        "id": "claude-opus-4-8",
+        "note": "Pinned to Opus 4.8 via ANTHROPIC_MODEL, unlike claude-api-codemef which takes the endpoint default. Verify the exact model id CodeMeF expects once a credential exists."
+      },
+      "env": {
+        "ANTHROPIC_BASE_URL": "${CODEMEF_BASE_URL}",
+        "ANTHROPIC_API_KEY": "${CODEMEF_API_KEY}",
+        "ANTHROPIC_MODEL": "claude-opus-4-8"
+      },
+      "mcp": {
+        "mode": "inherit",
+        "note": "Identical to claude-pro. Switching provider does NOT change MCP, skills, prompts or tooling - only the auth backend."
+      },
+      "capabilities": ["file-edit", "shell", "repo-wide", "autonomous"],
+      "priority": 2,
+      "fallback_order": 2,
+      "status": "verified",
+      "evidence": "VERIFIED 2026-07-21: CODEMEF_BASE_URL/CODEMEF_API_KEY supplied, direct /execute call returned exit 0, CODEMEF_OPUS48_OK, model id claude-opus-4-8 accepted by the endpoint. (Benign stderr warning about claude.ai connectors being disabled by ANTHROPIC_API_KEY precedence - expected, not an error.)",
+      "warnings": ["Same D-011 autonomy as claude-pro.", "claude-api-codemef (endpoint-default model) is kept separately and unchanged - this profile exists alongside it, not instead of it."]
+    },
+
+    "opencode-nemotron3-ultra": {
+      "runner": "opencode",
+      "display_name": "OpenCode - Nemotron 3 Ultra (via OpenRouter)",
+      "provider": "OpenRouter",
+      "authentication": {
+        "mode": "api_key",
+        "source": "environment (consumed by OpenCode itself via {env:OPENROUTER_API_KEY} in the profile's own OpenCode config file, NOT read directly by this agent)",
+        "env_key": "OPENROUTER_API_KEY"
+      },
+      "model": {
+        "id": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+        "note": "Free-tier model, slug already proven live elsewhere in this system (AI Reasoning Service)."
+      },
+      "env": {
+        "OPENCODE_CONFIG": "D:\\AI\\AI-OS\\Products\\n8n Projects\\DevelopmentOS\\execution\\host-agent\\opencode-profiles\\devos-opencode-nemotron.json",
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+      },
+      "mcp": {
+        "mode": "opencode_config",
+        "note": "OpenCode has no --profile flag like codex; provider switching is via OPENCODE_CONFIG pointing at a self-contained devos-managed json file (see opencode-profiles/), verified via https://opencode.ai/docs/config/ (OPENCODE_CONFIG env var, docs-verified 2026-07-22, not inferred from binary inspection)."
+      },
+      "capabilities": ["file-edit", "shell", "repo-wide", "autonomous"],
+      "priority": 3,
+      "fallback_order": 3,
+      "status": "verified",
+      "evidence": "VERIFIED 2026-07-21: OPENROUTER_API_KEY supplied, direct /execute call returned exit 0 in 46.6s, OPENCODE_NEMOTRON_OK, opencode confirmed 'build - nvidia/nemotron-3-ultra-550b-a55b:free' resolved from the profile's OPENCODE_CONFIG file.",
+      "warnings": ["OpenCode's --auto flag grants the same class of full autonomous file-edit/shell access as claude_code's D-011 flags - new autonomy surface, not previously reviewed for this specific runner.", "Not wired into the Operator Bridge - a mission needing operator input on this profile will simply finish without pausing, same as any pre-Operator-Bridge runner."]
+    },
+
+    "opencode-zen-nemotron3-ultra": {
+      "runner": "opencode",
+      "display_name": "OpenCode - Nemotron 3 Ultra (via OpenCode Zen)",
+      "provider": "OpenCode Zen",
+      "authentication": {
+        "mode": "api_key",
+        "source": "environment (consumed by OpenCode itself via {env:OPENCODE_ZEN_API_KEY} in the profile's own OpenCode config file)",
+        "env_key": "OPENCODE_ZEN_API_KEY"
+      },
+      "model": {
+        "id": "opencode/nemotron-3-ultra-free",
+        "note": "Pinned to the exact same model as opencode-nemotron3-ultra (OpenRouter), just via a different backend/provider for redundancy. Zen also offers an auto-routing meta-model - deliberately NOT used, per operator instruction: this tier serves only this one named model, never lets Zen pick."
+      },
+      "env": {
+        "OPENCODE_CONFIG": "D:\\AI\\AI-OS\\Products\\n8n Projects\\DevelopmentOS\\execution\\host-agent\\opencode-profiles\\devos-opencode-zen-nemotron.json",
+        "OPENCODE_ZEN_API_KEY": "${OPENCODE_ZEN_API_KEY}"
+      },
+      "mcp": {
+        "mode": "opencode_config",
+        "note": "Same mechanism as opencode-nemotron3-ultra, different provider block. 'opencode' is a BUILT-IN OpenCode provider - no npm package field needed (confirmed empirically: worked with zero npm field on first attempt)."
+      },
+      "capabilities": ["file-edit", "shell", "repo-wide", "autonomous"],
+      "priority": 4,
+      "fallback_order": 4,
+      "status": "verified",
+      "evidence": "VERIFIED 2026-07-22: direct `opencode run --model opencode/nemotron-3-ultra-free` returned exit 0, ZEN_NEMOTRON_OK, on the first attempt.",
+      "warnings": ["Same OpenCode --auto autonomy note as the OpenRouter-backed opencode tiers.", "Not wired into the Operator Bridge."]
+    },
+
+    "opencode-deepseek-v4-flash": {
+      "runner": "opencode",
+      "display_name": "OpenCode - DeepSeek V4 Flash (via OpenRouter)",
+      "provider": "OpenRouter",
+      "authentication": {
+        "mode": "api_key",
+        "source": "environment (consumed by OpenCode itself via {env:OPENROUTER_API_KEY} in the profile's own OpenCode config file, NOT read directly by this agent)",
+        "env_key": "OPENROUTER_API_KEY"
+      },
+      "model": {
+        "id": "openrouter/deepseek/deepseek-v4-flash",
+        "note": "Verified live against https://openrouter.ai/api/v1/models (2026-07-22): exists, supports tool-calling, 1M context. NOT free-tier (prompt $0.0000000938/token) - trivial but nonzero cost, unlike nemotron-3-ultra."
+      },
+      "env": {
+        "OPENCODE_CONFIG": "D:\\AI\\AI-OS\\Products\\n8n Projects\\DevelopmentOS\\execution\\host-agent\\opencode-profiles\\devos-opencode-deepseek.json",
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+      },
+      "mcp": {
+        "mode": "opencode_config",
+        "note": "Same mechanism as opencode-nemotron3-ultra."
+      },
+      "capabilities": ["file-edit", "shell", "repo-wide", "autonomous"],
+      "priority": 5,
+      "fallback_order": 5,
+      "status": "verified",
+      "evidence": "VERIFIED 2026-07-21: OPENROUTER_API_KEY supplied, direct /execute call returned exit 0 in 8.9s, OPENCODE_DEEPSEEK_OK, opencode confirmed 'build - deepseek/deepseek-v4-flash' resolved from the profile's OPENCODE_CONFIG file.",
+      "warnings": ["Same OpenCode --auto autonomy note as opencode-nemotron3-ultra.", "Not a free model - has a small real per-token cost once used."]
+    },
+
+    "opencode-zen-deepseek-v4-flash": {
+      "runner": "opencode",
+      "display_name": "OpenCode - DeepSeek V4 Flash (via OpenCode Zen)",
+      "provider": "OpenCode Zen",
+      "authentication": {
+        "mode": "api_key",
+        "source": "environment (consumed by OpenCode itself via {env:OPENCODE_ZEN_API_KEY} in the profile's own OpenCode config file)",
+        "env_key": "OPENCODE_ZEN_API_KEY"
+      },
+      "model": {
+        "id": "opencode/deepseek-v4-flash-free",
+        "note": "Uses Zen's FREE variant, not the paid opencode/deepseek-v4-flash - this Zen account has no payment method on file, confirmed empirically ('No payment method' error from the paid model). Zen also offers an auto-routing meta-model - deliberately NOT used, per operator instruction: this tier serves only this one named model, never lets Zen pick. Note this means the Zen-backed tier is not byte-identical to the OpenRouter-backed opencode-deepseek-v4-flash tier (which uses the paid model) - flagged to the operator."
+      },
+      "env": {
+        "OPENCODE_CONFIG": "D:\\AI\\AI-OS\\Products\\n8n Projects\\DevelopmentOS\\execution\\host-agent\\opencode-profiles\\devos-opencode-zen-deepseek.json",
+        "OPENCODE_ZEN_API_KEY": "${OPENCODE_ZEN_API_KEY}"
+      },
+      "mcp": {
+        "mode": "opencode_config",
+        "note": "Same mechanism as opencode-zen-nemotron3-ultra."
+      },
+      "capabilities": ["file-edit", "shell", "repo-wide", "autonomous"],
+      "priority": 6,
+      "fallback_order": 6,
+      "status": "verified",
+      "evidence": "VERIFIED 2026-07-22: direct `opencode run --model opencode/deepseek-v4-flash` returned exit 0 with correct output.",
+      "warnings": ["Same OpenCode --auto autonomy note as the OpenRouter-backed opencode tiers.", "Not wired into the Operator Bridge."]
+    },
+
+    "openrouter": {
+      "runner": "codex",
+      "display_name": "Codex - OpenRouter (generic, execution-profile system)",
+      "provider": "OpenRouter",
+      "authentication": { "mode": "api_key", "source": "environment", "env_key": "OPENROUTER_API_KEY" },
+      "model": { "id": "nvidia/nemotron-3-super-120b-a12b:free", "note": "Verified live 2026-07-21 against the public OpenRouter catalogue: free tier, tool-calling supported." },
+      "env": {},
+      "codex_profile": "devos-codex-openrouter",
+      "mcp": { "mode": "codex_config", "note": "Same underlying mechanism as codex-openrouter (kept below, unchanged) - this is an additively-named twin for the v0.3 execution-profile system, deliberately a DIFFERENT runner (codex, not opencode) from the opencode-* profiles above, for failure-domain diversity in the fallback chain." },
+      "capabilities": ["file-edit", "shell", "sandboxed"],
+      "priority": 7,
+      "fallback_order": 7,
+      "status": "verified",
+      "evidence": "VERIFIED 2026-07-21: direct /execute call with profile=openrouter returned exit 0, OPENROUTER_CODEX_OK, model nvidia/nemotron-3-super-120b-a12b:free, provider devos-openrouter, 229206 tokens used. Confirms codex's wire_api='responses' works against OpenRouter in practice (previously an open question).",
+      "warnings": ["Free tier is rate limited (~20 req/min, ~50 req/day)."]
+    },
+
+    "free-provider": {
+      "runner": "codex",
+      "display_name": "Codex - local Ollama (last-resort free tier, execution-profile system)",
+      "provider": "Ollama (local)",
+      "authentication": { "mode": "none", "source": "local service, no credentials", "env_key": null },
+      "model": {
+        "id": "llama3.2",
+        "note": "MUST support tool calling. gemma3 is present locally but Ollama rejects it: 'does not support tools'."
+      },
+      "env": {},
+      "codex_profile": "devos-codex-ollama",
+      "requires_service": { "name": "ollama", "url": "http://127.0.0.1:11434", "start": "ollama serve" },
+      "mcp": { "mode": "codex_config", "note": "Same underlying mechanism as codex-ollama (kept below, unchanged) - additively-named twin for the v0.3 execution-profile system's last-resort/free tier." },
+      "capabilities": ["file-edit", "shell", "sandboxed", "offline"],
+      "priority": 8,
+      "fallback_order": 8,
+      "status": "verified",
+      "evidence": "Identical, already-verified config to codex-ollama (see that entry - VERIFIED 2026-07-19 end to end). Renamed-in-addition, not renamed-in-place, per the backward-compatibility directive.",
+      "warnings": [
+        "True last resort by design: no external dependency at all besides a locally running Ollama.",
+        "Requires the local ollama service to be running; it is not started automatically.",
+        "llama3.2 is a small model - suitable for proving the path, not for serious work."
+      ]
+    },
+
+    "codex-ollama": {
+      "runner": "codex",
+      "display_name": "Codex - local Ollama",
+      "provider": "Ollama (local)",
+      "authentication": { "mode": "none", "source": "local service, no credentials", "env_key": null },
+      "model": {
+        "id": "llama3.2",
+        "note": "MUST support tool calling. gemma3 is present locally but Ollama rejects it: 'does not support tools'."
+      },
+      "env": {},
+      "codex_profile": "devos-codex-ollama",
+      "requires_service": { "name": "ollama", "url": "http://127.0.0.1:11434", "start": "ollama serve" },
+      "mcp": { "mode": "codex_config", "note": "Same as codex-codemef." },
+      "capabilities": ["file-edit", "shell", "sandboxed", "offline"],
+      "priority": 9,
+      "fallback_order": 9,
+      "status": "verified",
+      "evidence": "VERIFIED 2026-07-19: `codex exec --profile devos-codex-ollama` resolved provider=devos-ollama, model=llama3.2 and returned PROFILE_MECHANISM_OK (2059 tokens). Earlier direct run returned CODEX_OLLAMA_OK.",
+      "warnings": [
+        "Operator preference: Ollama is the LAST option. Priority 9 keeps it below every remote provider.",
+        "Requires the local ollama service to be running; it is not started automatically.",
+        "llama3.2 is a small model - suitable for proving the path, not for serious work."
+      ]
+    }
+  }
+}

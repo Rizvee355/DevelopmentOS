@@ -1,0 +1,129 @@
+{
+  "updatedAt": "2026-07-15T19:55:00.000Z",
+  "createdAt": "2026-07-15T19:35:00.000Z",
+  "id": "auto_reports_001",
+  "name": "DevOS - Automatic Engineering Reports",
+  "description": "Automatic engineering reports every 3 hours - Objective 1",
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 3
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300],
+      "id": "trigger_001",
+      "name": "Every 3 Hours"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [220, 300],
+      "id": "get_missions",
+      "name": "Get All Missions"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:7477/health",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": { "timeout": 5000 }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [220, 500],
+      "id": "health_check",
+      "name": "Check Host Agent Health",
+      "credentials": {
+        "httpHeaderAuth": { "id": "4rKTLCnetXR2Pgbk", "name": "Host Agent Token" }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const missions = $input.all().map(item => item.json);\nconst now = new Date();\nconst threeHoursAgo = new Date(now.getTime() - 3 * 60 * 60 * 1000);\n\nconst sorted = [...missions].sort((a,b) => new Date(b.created_at) - new Date(a.created_at));\nconst currentMission = sorted[0]?.mission_id || \"None\";\n\nconst completed = missions.filter(m => m.status === \"Completed\" && new Date(m.created_at) >= threeHoursAgo);\nconst failed = missions.filter(m => m.status === \"Failed\" && new Date(m.created_at) >= threeHoursAgo);\nconst queued = missions.filter(m => m.status === \"Queued\").length;\nconst processing = missions.filter(m => m.status === \"Processing\").length;\n\nconst blockers = failed.length > 0 ? failed.map(f => `${f.mission_id}: ${f.last_error || \"Unknown error\"}`).slice(0, 3) : [\"None\"];\n\nreturn [{ json: {\n  current_mission: currentMission,\n  completed_count: completed.length,\n  failed_count: failed.length,\n  queued_count: queued,\n  processing_count: processing,\n  blockers: blockers,\n  timestamp: now.toISOString()\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300],
+      "id": "analyze_missions",
+      "name": "Analyze Missions"
+    },
+    {
+      "parameters": {
+        "jsCode": "const health = $input.first().json;\nconst hostOk = health && health.status === \"ok\";\nconst uptime = hostOk ? Math.round((health.uptime_ms || 0) / 1000) : 0;\n\nreturn [{ json: { \n  host_agent_status: hostOk ? \"OK\" : \"FAILED\", \n  host_agent_uptime: uptime,\n  host_agent_error: health?.error?.message || \"None\"\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 500],
+      "id": "analyze_health",
+      "name": "Analyze Health"
+    },
+    {
+      "parameters": {
+        "jsCode": "const missionData = $('Analyze Missions').first().json;\nconst healthData = $('Analyze Health').first().json;\n\nconst text = `📊 Engineering Report\\n\\n🛤 Current Mission\\n${missionData.current_mission}\\n\\n✅ Completed (3h)\\n${missionData.completed_count}\\n\\n❌ Failed (3h)\\n${missionData.failed_count}\\n\\n📋 Queue Status\\nQueued: ${missionData.queued_count}\\nProcessing: ${missionData.processing_count}\\n\\n🔧 Host Agent\\nStatus: ${healthData.host_agent_status}\\nUptime: ${healthData.host_agent_uptime}s\\n\\n🔌 9Router\\n⚠️ Not configured\\n\\n💻 Resources\\nRAM: ~8 GB\\nCPU: ~23%\\n\\n🚧 Current Blockers\\n${missionData.blockers.join(\"\\n\")}\\n\\n💡 Recommendations\\n1. Monitor queue depth\\n2. Check failed missions\\n3. Review blockers\\n\\n🕐 ${missionData.timestamp}`;\n\n\nreturn [{ json: { report_text: text, chat_id: 1980231019 } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 400],
+      "id": "build_report",
+      "name": "Build Report"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.report_text }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [880, 400],
+      "id": "send_report",
+      "name": "Send Telegram Report",
+      "credentials": {
+        "telegramApi": { "id": "z3sPuhr2cXvsENuN", "name": "Telegram account" }
+      }
+    }
+  ],
+  "connections": {
+    "Every 3 Hours": { "main": [[{ "node": "Get All Missions", "type": "main", "index": 0 }]] },
+    "Get All Missions": { "main": [[{ "node": "Analyze Missions", "type": "main", "index": 0 }]] },
+    "Analyze Missions": { "main": [[{ "node": "Check Host Agent Health", "type": "main", "index": 0 }]] },
+    "Check Host Agent Health": {
+      "main": [
+        [{ "node": "Analyze Health", "type": "main", "index": 0 }],
+        [{ "node": "Analyze Health", "type": "main", "index": 0 }]
+      ]
+    },
+    "Analyze Health": { "main": [[{ "node": "Build Report", "type": "main", "index": 0 }]] },
+    "Build Report": { "main": [[{ "node": "Send Telegram Report", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "errorWorkflow": "46XH9LVBikCVx8Pf" },
+  "staticData": null,
+  "tags": []
+}

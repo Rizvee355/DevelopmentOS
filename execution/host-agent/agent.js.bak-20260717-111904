@@ -1,0 +1,291 @@
+// Development OS — Host Execution Agent (Layer 4)
+//
+// Runs on the Windows host (NOT inside Docker). n8n, running inside the
+// n8n container, has no access to this machine's real filesystem or to
+// PowerShell/Claude Code — this agent is the bridge: n8n calls it over
+// HTTP (via host.docker.internal), it runs the real command on the host,
+// and returns the result.
+//
+// Security model:
+//   - Requires a bearer token (config.json) on every request.
+//   - Only 4 whitelisted execution types (powershell/node/git/claude_code) —
+//     no arbitrary shell string is ever accepted as-is outside those types.
+//   - `cwd` is restricted to stay inside `allowedRoot` (path-traversal safe).
+//   - Every request/result is logged to agent.log.
+//   - Runs are killed after `timeoutMs`.
+//
+// Start manually with: node agent.js
+// (Autostart as a Windows service/scheduled task is a deliberate follow-up,
+// not done here — see execution/README.md.)
+
+const http = require('http');
+const os = require('os');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+// Best-effort CPU sample (os.loadavg() is always [0,0,0] on Windows). Only
+// called from /health, never on the hot path. ~120ms window.
+function sampleCpuPercent(windowMs) {
+  return new Promise((resolve) => {
+    const start = os.cpus();
+    setTimeout(() => {
+      try {
+        const end = os.cpus();
+        let idleDiff = 0, totalDiff = 0;
+        for (let i = 0; i < end.length; i++) {
+          const s = start[i].times, e = end[i].times;
+          const sTotal = s.user + s.nice + s.sys + s.idle + s.irq;
+          const eTotal = e.user + e.nice + e.sys + e.idle + e.irq;
+          idleDiff += (e.idle - s.idle);
+          totalDiff += (eTotal - sTotal);
+        }
+        resolve(totalDiff > 0 ? Math.round((1 - idleDiff / totalDiff) * 100) : null);
+      } catch (e) { resolve(null); }
+    }, windowMs);
+  });
+}
+
+const CONFIG = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+const PORT = CONFIG.port;
+const BIND_HOST = CONFIG.bindHost || '127.0.0.1';
+const TOKEN = CONFIG.token;
+const ALLOWED_ROOT = path.resolve(CONFIG.allowedRoot);
+const TIMEOUT_MS = CONFIG.timeoutMs || 120000;
+const LOG_FILE = path.join(__dirname, 'agent.log');
+
+function log(line) {
+  const entry = `[${new Date().toISOString()}] ${line}`;
+  fs.appendFileSync(LOG_FILE, entry + '\n');
+  console.log(entry);
+}
+
+function resolveWithinRoot(rel) {
+  const resolved = path.resolve(ALLOWED_ROOT, rel || '.');
+  const ok = resolved === ALLOWED_ROOT || resolved.startsWith(ALLOWED_ROOT + path.sep);
+  return ok ? resolved : null;
+}
+
+// Each runner returns [command, args]. No runner ever passes a raw string
+// through a shell (spawn is called with shell:false) — this blocks shell
+// metacharacter injection (;, &&, |, backticks, etc.) from mission arguments.
+const RUNNERS = {
+  powershell: (a) => ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', String(a.script || '')]],
+  node: (a) => ['node', [String(a.script || ''), ...(Array.isArray(a.scriptArgs) ? a.scriptArgs.map(String) : [])]],
+  git: (a) => ['git', Array.isArray(a.args) ? a.args.map(String) : String(a.args || '').split(/\s+/).filter(Boolean)],
+  // Auto-approve/no-permission-prompt mode, for both claude_code and cline
+  // below, is enabled by explicit Chief Architect instruction (2026-07-14,
+  // see architecture/decision-log.md D-011) — not a default I chose. It
+  // means any mission reaching this runner executes fully autonomously
+  // (file edits, shell commands, etc.) with no per-action confirmation.
+  // Still bounded by: Telegram auth (only one authorized user can create a
+  // mission at all), allowedRoot sandboxing, the process timeout, and full
+  // request/result logging — but there is no in-the-loop review anymore.
+  claude_code: (a) => [CONFIG.claudeCli || 'claude', ['-p', String(a.prompt || ''), '--dangerously-skip-permissions']],
+  // Layer 8: Cline CLI via 9router (configured separately with `cline auth`,
+  // not this agent). `--thinking none` avoids Cline's default
+  // `reasoning_effort: "auto"`, which this backend's vLLM server rejects
+  // (confirmed via manual test).
+  // `cline` on this host is a JS entrypoint, not an .exe, so it must be run
+  // through node. Spawning 'cline' directly ENOENTs: the PATH entry is a
+  // PowerShell/cmd shim and spawn() runs with shell:false (deliberately — that
+  // is what blocks injection). Same reason claudeCli now points at the real
+  // bin/claude.exe rather than the shim name.
+  cline: (a) => [process.execPath, [CONFIG.clineEntry, '--json', '--auto-approve', 'true', '--thinking', 'none', '-P', 'openai', String(a.prompt || '')]],
+};
+
+// Availability probes for /runners. Fixed commands with no user input, so
+// there is nothing to inject; still spawned with shell:false for consistency.
+const PROBES = {
+  powershell: () => ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()']],
+  node: () => [process.execPath, ['--version']],
+  git: () => ['git', ['--version']],
+  claude_code: () => [CONFIG.claudeCli, ['--version']],
+  cline: () => [process.execPath, [CONFIG.clineEntry, '--version']],
+};
+
+function probe(cmd, args, timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (r) => { if (!done) { done = true; resolve(r); } };
+    let child;
+    try {
+      child = spawn(cmd, args, { shell: false, windowsHide: true });
+    } catch (e) {
+      return finish({ available: false, error: e.code || String(e.message || e) });
+    }
+    let out = '';
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch (e) { /* already gone */ }
+      finish({ available: false, error: 'timeout' });
+    }, timeoutMs);
+    const grab = (d) => { if (out.length < 300) out += d.toString(); };
+    child.stdout.on('data', grab);
+    child.stderr.on('data', grab);
+    child.on('error', (e) => { clearTimeout(timer); finish({ available: false, error: e.code || String(e.message || e) }); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      finish({ available: code === 0, exitCode: code, version: (out.trim().split('\n')[0] || '').slice(0, 60) || null });
+    });
+  });
+}
+
+const STARTED_AT = Date.now();
+
+const server = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/health') {
+    const auth = req.headers['authorization'] || '';
+    if (auth !== `Bearer ${TOKEN}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    sampleCpuPercent(120).then((cpuPct) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        status: 'ok',
+        uptime_ms: Date.now() - STARTED_AT,
+        allowedRoot: ALLOWED_ROOT,
+        ramFreeMb: Math.round(os.freemem() / 1e6),
+        ramTotalMb: Math.round(os.totalmem() / 1e6),
+        cpuPct,
+      }));
+    });
+    return;
+  }
+
+  // Runner availability. /health answers "is the host alive"; this answers
+  // "can the host actually execute anything" — which is what /testrunners and
+  // the Execution Manager's routing need before choosing a runner.
+  if (req.method === 'GET' && req.url === '/runners') {
+    const auth = req.headers['authorization'] || '';
+    if (auth !== `Bearer ${TOKEN}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const names = Object.keys(PROBES);
+    Promise.all(names.map((n) => {
+      const [cmd, args] = PROBES[n]();
+      return probe(cmd, args, 10000);
+    })).then((results) => {
+      const runners = {};
+      names.forEach((n, i) => { runners[n] = results[i]; });
+      const available = names.filter((n) => runners[n].available);
+      log(`/runners -> ${available.length}/${names.length} available: ${available.join(',')}`);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        status: 'ok',
+        available_count: available.length,
+        total: names.length,
+        available,
+        runners,
+      }));
+    }).catch((e) => {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: String(e && e.message || e) }));
+    });
+    return;
+  }
+
+  if (req.method !== 'POST' || req.url !== '/execute') {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Not found. POST /execute, GET /health or GET /runners only.' }));
+    return;
+  }
+
+  const auth = req.headers['authorization'] || '';
+  if (auth !== `Bearer ${TOKEN}`) {
+    log(`REJECTED unauthorized request from ${req.socket.remoteAddress}`);
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Unauthorized' }));
+    return;
+  }
+
+  let body = '';
+  req.on('data', (chunk) => { body += chunk; if (body.length > 1e6) req.destroy(); });
+  req.on('end', () => {
+    let payload;
+    try {
+      payload = JSON.parse(body || '{}');
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+      return;
+    }
+
+    const { mission_id, type, cwd } = payload;
+    log(`REQUEST mission=${mission_id} type=${type} cwd=${cwd || '(root)'}`);
+
+    const runnerFn = RUNNERS[type];
+    if (!runnerFn) {
+      log(`REJECTED unknown type: ${type}`);
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `Unknown type "${type}". Allowed: ${Object.keys(RUNNERS).join(', ')}` }));
+      return;
+    }
+
+    const workDir = resolveWithinRoot(cwd);
+    if (workDir === null) {
+      log(`REJECTED path traversal attempt: ${cwd}`);
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'cwd resolves outside allowedRoot' }));
+      return;
+    }
+
+    let cmd, cmdArgs;
+    try {
+      [cmd, cmdArgs] = runnerFn(payload);
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `Bad arguments for type "${type}": ${e.message}` }));
+      return;
+    }
+
+    let child;
+    try {
+      child = spawn(cmd, cmdArgs, { cwd: workDir, shell: false, windowsHide: true });
+    } catch (e) {
+      log(`SPAWN ERROR mission=${mission_id}: ${e.message}`);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+      return;
+    }
+
+    let stdout = '', stderr = '', settled = false;
+    const killTimer = setTimeout(() => {
+      if (settled) return;
+      child.kill();
+      stderr += '\n[agent] Killed: exceeded timeoutMs';
+    }, TIMEOUT_MS);
+
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      log(`RESULT mission=${mission_id} exit=${code}`);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        exitCode: code,
+        stdout: stdout.slice(0, 8000),
+        stderr: stderr.slice(0, 4000),
+      }));
+    });
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      log(`ERROR mission=${mission_id}: ${err.message}`);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    });
+  });
+});
+
+server.listen(PORT, BIND_HOST, () => {
+  log(`Host agent listening on ${BIND_HOST}:${PORT}, allowed root: ${ALLOWED_ROOT}`);
+});

@@ -1,0 +1,28 @@
+{
+  "port": 7477,
+  "bindHost": "127.0.0.1",
+  "token": "REPLACE_ME__64_HEX_CHARS__SEE_README",
+  "allowedRoot": "D:\\AI\\AI-OS\\Products",
+  "timeoutMs": 120000,
+  "timeoutMsByType": {
+    "codex": 900000,
+    "claude_code": 900000,
+    "cline": 900000,
+    "opencode": 900000
+  },
+  "timeoutPolicy": {
+    "defaultMinutes": 15,
+    "byCommand": {
+      "/direct": 5,
+      "/review": 10,
+      "/fix": 15,
+      "/build": 45,
+      "/refactor": 45,
+      "/research": 60
+    }
+  },
+  "claudeCli": "D:\\NodeJS\\npm-global\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "clineEntry": "D:\\NodeJS\\npm-global\\node_modules\\cline\\bin\\cline",
+  "codexCli": "C:\\Users\\HP\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
+  "opencodeCli": "D:\\NodeJS\\npm-global\\node_modules\\opencode-ai\\bin\\opencode.exe"
+}

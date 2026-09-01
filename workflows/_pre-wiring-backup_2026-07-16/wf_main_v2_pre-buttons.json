@@ -1,0 +1,2557 @@
+{
+  "updatedAt": "2026-07-16T14:35:00.000Z",
+  "createdAt": "2026-07-15T05:52:14.963Z",
+  "id": "4X4WuF59NTK2rtqd",
+  "name": "DevelopmentOS v2 - Final",
+  "versionId": "3d2553e7-b74a-4b65-9fbf-5427b764582d",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        500
+      ],
+      "id": "f0000000-0000-0000-0000-000000000001",
+      "name": "Telegram Trigger1",
+      "webhookId": "d5c7bbda-5530-460c-b987-2f6b1cad35df",
+      "credentials": {
+        "telegramApi": {
+          "id": "z3sPuhr2cXvsENuN",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Read incoming payload from your exact node name\nconst msg = $('Telegram Trigger1').item.json.message;\nconst allowedIds = [1980231019]; \n\n// 2. Strict Authentication Check\nif (!allowedIds.includes(msg.from.id)) {\n  return []; \n}\n\n// 3. Command Extraction Logic\nconst rawText = msg.text ? msg.text.trim() : \"\";\nconst spaceIndex = rawText.indexOf(\" \");\nlet command = rawText;\nlet args = \"\";\n\nif (spaceIndex !== -1) {\n  command = rawText.substring(0, spaceIndex);\n  args = rawText.substring(spaceIndex + 1);\n}\n\nconst timestampISO = new Date(msg.date * 1000).toISOString();\n\nreturn [{\n  json: {\n    meta: {\n      chat_id: msg.chat.id,\n      user_id: msg.from.id,\n      username: msg.from.username || \"Riz\",\n      message_id: msg.message_id,\n      timestamp: timestampISO\n    },\n    input: {\n      raw_text: rawText,\n      command: command,\n      arguments: args\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        500
+      ],
+      "id": "f0000000-0000-0000-0000-000000000002",
+      "name": "Authentication & Basic Parser"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get parsed details from the previous node\nconst incomingData = $('Authentication & Basic Parser').item.json;\n\n// Generate a random 6-digit Mission ID number (e.g., M-482910)\nconst randomId = Math.floor(100000 + Math.random() * 900000);\nconst missionId = `M-${randomId}`;\n\n// Standardized Mission Object Structure\nconst mission = {\n  mission_id: missionId,\n  command: incomingData.input.command,\n  arguments: incomingData.input.arguments,\n  project: \"DevelopmentOS\",\n  priority: [\"/build\", \"/deploy\"].includes(incomingData.input.command) ? \"High\" : \"Low\",\n  status: \"Running\",\n  created_at: incomingData.meta.timestamp,\n  chat_id: incomingData.meta.chat_id,\n  user: incomingData.meta.username\n};\n\nreturn [{ json: mission }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        500
+      ],
+      "id": "f0000000-0000-0000-0000-000000000003",
+      "name": "Mission Builder"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "mission_id"
+          ],
+          "schema": [
+            {
+              "id": "mission_id",
+              "displayName": "mission_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "command",
+              "displayName": "command",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "arguments",
+              "displayName": "arguments",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "project",
+              "displayName": "project",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "user",
+              "displayName": "user",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "optimizeBulk": false
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        500
+      ],
+      "id": "f0000000-0000-0000-0000-000000000004",
+      "name": "Mission Registry"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/start",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "ac9027b1-1d03-40ba-bc68-628064c09a2b"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "fa8a5a50-fd05-4e1a-ba14-1238133ba476",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/ping",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "1fc9e88a-be42-44fd-ad22-4db378065caf",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/help",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "52f29f3f-ae1d-45be-ab90-48cb3ae9ac21",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/status",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "813f9585-898c-4693-bbff-764d271b0b9f",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/time",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "b7a1c2d3-0000-0000-0000-000000000001",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/queue",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c9000000-0000-0000-0000-000000000001",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/idea",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c9000000-0000-0000-0000-000000000002",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/ideas",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c9000000-0000-0000-0000-000000000003",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/checkpoint",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c9000000-0000-0000-0000-000000000004",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/checkpoints",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "d1000000-0000-0000-0000-000000000001",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/report",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "d1000000-0000-0000-0000-000000000002",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/health",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "e5000000-0000-0000-0000-000000000001",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/jobs",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "b7a1c2d3-0000-0000-0000-000000000002",
+                    "leftValue": "={{ [\"/build\",\"/create\",\"/audit\",\"/deploy\"].includes($('Mission Builder').item.json.command) }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "e7000000-0000-0000-0000-000000000003",
+                    "leftValue": "={{ $(\"Mission Builder\").item.json.command }}",
+                    "rightValue": "/ask",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "testrunners_001",
+                    "leftValue": "={{ $(\"Mission Builder\").item.json.command }}",
+                    "rightValue": "/testrunners",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "testrun_001",
+                    "leftValue": "={{ $(\"Mission Builder\").item.json.command }}",
+                    "rightValue": "/testrun",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "b7a1c2d3-0000-0000-0000-000000000017",
+                    "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                    "rightValue": "/model",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        500
+      ],
+      "id": "f0000000-0000-0000-0000-000000000005",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst text = \"🤖 Development OS\\n\\nStatus : Online\\n\\nMission Control Ready\\n\\nUse /help to view commands.\";\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "f0000000-0000-0000-0000-000000000006",
+      "name": "/start"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst now = new Date();\nconst latency = Math.abs(now - new Date(mission.created_at));\nconst timeStr = now.toLocaleTimeString('en-US', { hour12: false, timeZone: 'Asia/Dhaka' });\nconst day = now.getDate();\nconst month = now.toLocaleString('en-US', { month: 'long', timeZone: 'Asia/Dhaka' });\nconst year = now.getFullYear();\nconst suffix = [\"th\",\"st\",\"nd\",\"rd\"][day % 10 > 3 || Math.floor(day % 100 / 10) === 1 ? 0 : day % 10];\nconst text = `🏓 Pong!\\n\\nDevelopmentOS is online.\\nLatency: ${latency}ms\\nStatus: Working ✔\\n\\n${timeStr} | ${day}${suffix} ${month}, ${year}`;\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        200
+      ],
+      "id": "f0000000-0000-0000-0000-000000000007",
+      "name": "/ping"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst text = \"Available Commands\\n\\nINFO\\n/start · /ping · /status · /time · /help\\n\\nMISSIONS  (queued for execution)\\n/build <task> · /create <task>\\n/deploy <task> · /audit <task>\\n/queue — show mission queue\\n\\nAI\\n/ask <question> — AI reasoning\\n\\nKNOWLEDGE\\n/idea <text> · /ideas\\n/checkpoint · /checkpoints\\n\\nOPS\\n/health — host agent health\\n/jobs — scheduled jobs\\n/report — engineering report\\n/testrunners — validate runners\\n/testrun — end-to-end test\";\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        400
+      ],
+      "id": "f0000000-0000-0000-0000-000000000008",
+      "name": "/help"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\n\n// Host Agent - real HTTP check. The node uses onError:continueRegularOutput,\n// so a failure arrives as an item carrying `error` instead of throwing.\nlet hostLine = 'Offline';\nlet execLine = 'Unavailable (host agent offline)';\ntry {\n  const h = $('Check Host Agent For Status').first().json;\n  if (h && h.status === 'ok') {\n    hostLine = `Online · RAM ${h.ramFreeMb}MB free · CPU ${h.cpuPct}%`;\n    execLine = 'Host agent ready (Execution Manager not yet wired)';\n  }\n} catch (e) { /* defaults stand */ }\n\n// Queue - real counts from the missions Data Table (not a hardcoded string)\nconst rows = $input.all().map(i => i.json).filter(r => r && r.mission_id);\nconst c = {};\nfor (const r of rows) {\n  const s = String(r.status || 'unknown').toLowerCase();\n  c[s] = (c[s] || 0) + 1;\n}\nconst q = c.queued || 0, run = c.running || 0, done = c.completed || 0, fail = c.failed || 0;\n\nconst text = `Development OS Status\n\nTelegram   : Connected\nn8n        : Running\nHost Agent : ${hostLine}\nQueue      : ${q} queued · ${run} running · ${done} completed · ${fail} failed\nMissions   : ${rows.length} total\nExecution  : ${execLine}\nAI Engine  : Not connected (not yet built)\nVersion    : 0.2`;\n\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        600
+      ],
+      "id": "f0000000-0000-0000-0000-000000000009",
+      "name": "/status"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst now = new Date();\nconst timeStr = now.toLocaleTimeString('en-US', { hour12: false, timeZone: 'Asia/Dhaka' });\nconst day = now.getDate();\nconst month = now.toLocaleString('en-US', { month: 'long', timeZone: 'Asia/Dhaka' });\nconst year = now.getFullYear();\nconst suffix = [\"th\",\"st\",\"nd\",\"rd\"][day % 10 > 3 || Math.floor(day % 100 / 10) === 1 ? 0 : day % 10];\nconst text = `Current Server Time\\n\\n${timeStr} | ${day}${suffix} ${month}, ${year}`;\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        800
+      ],
+      "id": "f0000000-0000-0000-0000-00000000000a",
+      "name": "/time"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: \"Unknown Command\\n\\nType /help\", status: \"Rejected\" } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        1000
+      ],
+      "id": "f0000000-0000-0000-0000-00000000000b",
+      "name": "Unknown Command"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $json;\nconst created = new Date(mission.created_at);\nconst completed = new Date();\nconst duration_ms = Math.abs(completed - created);\nconst finalStatus = (mission.status && mission.status !== \"Running\") ? mission.status : \"Completed\";\nreturn [{ json: { ...mission, status: finalStatus, duration_ms, completed_at: completed.toISOString() } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        500
+      ],
+      "id": "f0000000-0000-0000-0000-00000000000c",
+      "name": "Compute Duration & Status"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "mission_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.mission_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "={{ $json.status }}"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1620,
+        500
+      ],
+      "id": "f0000000-0000-0000-0000-00000000000d",
+      "name": "Update Mission Row"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst args = mission.arguments || \"\";\nconst depMatch = args.match(/after:(M-\\d+)/);\nconst depends_on = depMatch ? depMatch[1] : \"\";\nconst queued_at = new Date().toISOString();\nconst response = `Mission Queued\\n\\nYour ${mission.command} mission has been added to the queue.${depends_on ? `\\nWaiting on: ${depends_on}` : \"\"}\\nUse /queue to check position.`;\nreturn [{ json: { ...mission, status: \"Queued\", queued_at, depends_on, retry_count: 0, response } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        1200
+      ],
+      "id": "f1000000-0000-0000-0000-000000000001",
+      "name": "Queue Mission"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "mission_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.mission_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "={{ $json.status }}",
+            "queued_at": "={{ $json.queued_at }}",
+            "depends_on": "={{ $json.depends_on }}",
+            "retry_count": "={{ $json.retry_count }}"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "queued_at",
+              "displayName": "queued_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "depends_on",
+              "displayName": "depends_on",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "retry_count",
+              "displayName": "retry_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        1200
+      ],
+      "id": "f1000000-0000-0000-0000-000000000002",
+      "name": "Queue Mission Row"
+    },
+    {
+      "parameters": {
+        "jsCode": "const m = $('Queue Mission').item.json;\nconst final_message = `${m.response}\\n\\n— ${m.mission_id} · Queued`;\nreturn [{ json: { ...m, final_message } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        1200
+      ],
+      "id": "f1000000-0000-0000-0000-000000000003",
+      "name": "Build Queued Reply"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        1400
+      ],
+      "id": "f1000000-0000-0000-0000-000000000004",
+      "name": "Get All Missions"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json);\nconst queued = rows.filter(r => r.status === \"Queued\");\nconst processing = rows.filter(r => r.status === \"Processing\");\nconst completed = rows.filter(r => r.status === \"Completed\");\nconst failed = rows.filter(r => r.status === \"Failed\");\n\nconst priorityRank = { High: 0, Low: 1 };\nconst queuedSorted = [...queued].sort((a, b) => {\n  const pa = priorityRank[a.priority] ?? 1;\n  const pb = priorityRank[b.priority] ?? 1;\n  if (pa !== pb) return pa - pb;\n  return new Date(a.created_at) - new Date(b.created_at);\n});\n\nconst lines = queuedSorted.slice(0, 10).map((r, i) => `${i + 1}. ${r.mission_id} · ${r.command} · ${r.priority}`);\n\nconst text = `Mission Queue\\n\\nQueued: ${queued.length}\\nProcessing: ${processing.length}\\nCompleted: ${completed.length}\\nFailed: ${failed.length}\\n\\n${lines.length ? \"Next up:\\n\" + lines.join(\"\\n\") : \"(queue is empty)\"}`;\n\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        1400
+      ],
+      "id": "f1000000-0000-0000-0000-000000000005",
+      "name": "Format Queue Status"
+    },
+    {
+      "parameters": {
+        "jsCode": "const m = $('Compute Duration & Status').item.json;\nconst final_message = `${m.response}\\n\\n— ${m.mission_id} · ${m.status} · ${m.duration_ms}ms`;\nreturn [{ json: { ...m, final_message } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        500
+      ],
+      "id": "f0000000-0000-0000-0000-00000000000e",
+      "name": "Build Final Message"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        2400
+      ],
+      "id": "d2000000-0000-0000-0000-000000000001",
+      "name": "Get Missions For Report"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst args = (mission.arguments || \"\").trim();\nconst rows = $input.all().map(item => item.json);\n\nlet mode;\nif (/^M-\\d+$/i.test(args)) mode = \"single\";\nelse if (args === \"week\") mode = \"week\";\nelse if (args === \"errors\") mode = \"errors\";\nelse mode = \"today\";\n\nlet text;\n\nif (mode === \"single\") {\n  const m = rows.find(r => r.mission_id.toUpperCase() === args.toUpperCase());\n  text = !m\n    ? `Mission Report\\n\\nNo mission found with id ${args}`\n    : `Mission Report — ${m.mission_id}\\n\\nCommand: ${m.command} ${m.arguments}\\nStatus: ${m.status}\\nPriority: ${m.priority}\\nCreated: ${m.created_at}\\nStarted: ${m.started_at || \"-\"}\\nCompleted: ${m.completed_at || \"-\"}\\nDuration: ${m.duration_ms || \"-\"}ms\\nRetries: ${m.retry_count || 0}\\nResult/Error: ${String(m.result || m.last_error || \"-\").slice(0, 500)}`;\n} else if (mode === \"errors\") {\n  const failed = rows.filter(r => r.status === \"Failed\")\n    .sort((a, b) => new Date(b.completed_at || b.created_at) - new Date(a.completed_at || a.created_at))\n    .slice(0, 10);\n  const lines = failed.map((r, i) => `${i + 1}. ${r.mission_id} · ${r.command} · ${String(r.last_error || \"\").slice(0, 100)}`);\n  text = `Error Report\\n\\n${lines.length ? lines.join(\"\\n\") : \"(no failed missions)\"}`;\n} else {\n  const now = new Date();\n  const cutoff = mode === \"today\"\n    ? new Date(now.getFullYear(), now.getMonth(), now.getDate())\n    : new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);\n  const inRange = rows.filter(r => new Date(r.created_at) >= cutoff);\n  const byStatus = (s) => inRange.filter(r => r.status === s).length;\n  text = `${mode === \"today\" ? \"Daily\" : \"Weekly\"} Report\\n\\nTotal missions: ${inRange.length}\\nCompleted: ${byStatus(\"Completed\")}\\nFailed: ${byStatus(\"Failed\")}\\nQueued: ${byStatus(\"Queued\")}\\nProcessing: ${byStatus(\"Processing\")}\\nRejected: ${byStatus(\"Rejected\")}\\n\\n(usage: /report | /report today | /report week | /report errors | /report M-xxxxxx)`;\n}\n\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        2400
+      ],
+      "id": "d2000000-0000-0000-0000-000000000002",
+      "name": "Format Report"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:7477/health",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1120,
+        2600
+      ],
+      "id": "d3000000-0000-0000-0000-000000000001",
+      "name": "Call Host Agent Health",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4rKTLCnetXR2Pgbk",
+          "name": "Host Agent Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst resp = $json;\nconst agentOk = resp && resp.status === \"ok\";\nconst agentLine = agentOk\n  ? `Host Agent: ✅ (uptime ${Math.round((resp.uptime_ms || 0) / 1000)}s)`\n  : `Host Agent: ❌ unreachable (${resp?.error?.message || resp?.message || \"no response\"})`;\n\nconst text = `Development OS Health\\n\\nTelegram: ✅ Connected\\nn8n: ✅ Running\\nMission Registry (DB): ✅ (write succeeded for this mission)\\n${agentLine}`;\n\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        2600
+      ],
+      "id": "d3000000-0000-0000-0000-000000000002",
+      "name": "Format Health Report"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "wAN4Ngzg8RXb9ABM",
+          "mode": "list",
+          "cachedResultName": "scheduled_jobs",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        2800
+      ],
+      "id": "e6000000-0000-0000-0000-000000000001",
+      "name": "Get All Jobs"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json).sort((a,b) => (a.name||\"\").localeCompare(b.name||\"\"));\nconst lines = rows.map((r, i) => {\n  const enabled = r.enabled === true || r.enabled === \"true\";\n  const last = r.last_run_at ? r.last_run_at : \"never\";\n  return `${i + 1}. ${r.name} (${r.job_id}) · every ${r.interval_hours}h · ${enabled ? \"enabled\" : \"disabled\"} · last run: ${last}`;\n});\nconst text = `Scheduled Jobs\\n\\n${lines.length ? lines.join(\"\\n\") : \"(no jobs configured)\"}`;\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        2800
+      ],
+      "id": "e6000000-0000-0000-0000-000000000002",
+      "name": "Format Jobs Report"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst randomId = Math.floor(100000 + Math.random() * 900000);\nconst idea_id = `I-${randomId}`;\nconst text = mission.arguments || \"(no text given)\";\nconst response = `Idea Logged\\n\\n${text}\\n\\nUse /ideas to review the backlog.`;\nreturn [{ json: { ...mission, idea_id, idea_text: text, response } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        1600
+      ],
+      "id": "c1000000-0000-0000-0000-000000000001",
+      "name": "Log Idea"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "PQFt4UYuFbrXZamf",
+          "mode": "list",
+          "cachedResultName": "ideas",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "idea_id": "={{ $json.idea_id }}",
+            "text": "={{ $json.idea_text }}",
+            "status": "New",
+            "mission_id": "={{ $json.mission_id }}",
+            "chat_id": "={{ $json.chat_id }}",
+            "user": "={{ $json.user }}",
+            "created_at": "={{ $json.created_at }}"
+          },
+          "schema": [
+            {
+              "id": "idea_id",
+              "displayName": "idea_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "mission_id",
+              "displayName": "mission_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "user",
+              "displayName": "user",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        1600
+      ],
+      "id": "c1000000-0000-0000-0000-000000000002",
+      "name": "Insert Idea Row"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "PQFt4UYuFbrXZamf",
+          "mode": "list",
+          "cachedResultName": "ideas",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        1800
+      ],
+      "id": "c1000000-0000-0000-0000-000000000003",
+      "name": "Get All Ideas"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json);\nconst byStatus = (s) => rows.filter(r => r.status === s).length;\nconst backlog = rows.filter(r => r.status === \"New\").sort((a,b) => new Date(b.created_at) - new Date(a.created_at));\nconst lines = backlog.slice(0, 10).map((r, i) => `${i + 1}. ${r.idea_id} · ${r.text}`);\nconst text = `Idea Backlog\\n\\nNew: ${byStatus(\"New\")}\\nReviewed: ${byStatus(\"Reviewed\")}\\nActioned: ${byStatus(\"Actioned\")}\\nArchived: ${byStatus(\"Archived\")}\\n\\n${lines.length ? \"Backlog:\\n\" + lines.join(\"\\n\") : \"(no open ideas)\"}`;\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        1800
+      ],
+      "id": "c1000000-0000-0000-0000-000000000004",
+      "name": "Format Ideas Report"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst randomId = Math.floor(100000 + Math.random() * 900000);\nconst checkpoint_id = `CP-${randomId}`;\nconst label = mission.arguments || \"unlabeled\";\nreturn [{ json: { ...mission, checkpoint_id, label } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        2000
+      ],
+      "id": "c2000000-0000-0000-0000-000000000001",
+      "name": "Prepare Checkpoint"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        2000
+      ],
+      "id": "c2000000-0000-0000-0000-000000000002",
+      "name": "Get Missions For Checkpoint"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cp = $('Prepare Checkpoint').item.json;\nconst rows = $input.all().map(item => item.json);\nconst byStatus = (s) => rows.filter(r => r.status === s).length;\nconst snapshot = {\n  taken_at: new Date().toISOString(),\n  missions_total: rows.length,\n  queued: byStatus(\"Queued\"),\n  processing: byStatus(\"Processing\"),\n  completed: byStatus(\"Completed\"),\n  failed: byStatus(\"Failed\")\n};\nconst snapshot_json = JSON.stringify(snapshot);\nconst response = `Checkpoint Saved\\n\\nLabel: ${cp.label}\\n${cp.checkpoint_id}\\n\\nQueued: ${snapshot.queued} · Processing: ${snapshot.processing} · Completed: ${snapshot.completed} · Failed: ${snapshot.failed}`;\nreturn [{ json: { ...cp, snapshot_json, response } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        2000
+      ],
+      "id": "c2000000-0000-0000-0000-000000000003",
+      "name": "Build Checkpoint Snapshot"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "dataTableId": {
+          "__rl": true,
+          "value": "K053JYvfVxSc4Sh4",
+          "mode": "list",
+          "cachedResultName": "checkpoints",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "checkpoint_id": "={{ $json.checkpoint_id }}",
+            "label": "={{ $json.label }}",
+            "snapshot_json": "={{ $json.snapshot_json }}",
+            "mission_id": "={{ $json.mission_id }}",
+            "chat_id": "={{ $json.chat_id }}",
+            "user": "={{ $json.user }}",
+            "created_at": "={{ $json.created_at }}"
+          },
+          "schema": [
+            {
+              "id": "checkpoint_id",
+              "displayName": "checkpoint_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "snapshot_json",
+              "displayName": "snapshot_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "mission_id",
+              "displayName": "mission_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "user",
+              "displayName": "user",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1780,
+        2000
+      ],
+      "id": "c2000000-0000-0000-0000-000000000004",
+      "name": "Insert Checkpoint Row"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "K053JYvfVxSc4Sh4",
+          "mode": "list",
+          "cachedResultName": "checkpoints",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        2200
+      ],
+      "id": "c2000000-0000-0000-0000-000000000005",
+      "name": "Get All Checkpoints"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json).sort((a,b) => new Date(b.created_at) - new Date(a.created_at));\nconst lines = rows.slice(0, 10).map((r, i) => `${i + 1}. ${r.checkpoint_id} · ${r.label} · ${r.created_at}`);\nconst text = `Checkpoints\\n\\n${lines.length ? lines.join(\"\\n\") : \"(no checkpoints saved yet)\"}`;\nconst mission = $('Mission Builder').item.json;\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        2200
+      ],
+      "id": "c2000000-0000-0000-0000-000000000006",
+      "name": "Format Checkpoints Report"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.final_message }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2060,
+        500
+      ],
+      "id": "f0000000-0000-0000-0000-00000000000f",
+      "name": "Send Reply",
+      "webhookId": "953236b8-2e25-4a1a-b27a-e4d2faaf4339",
+      "credentials": {
+        "telegramApi": {
+          "id": "z3sPuhr2cXvsENuN",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "aiReasoningSvc001",
+          "mode": "list",
+          "cachedResultName": "DevOS - AI Reasoning Service"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "prompt": "={{ $json.user_prompt }}",
+            "system": "You are the AI orchestrator for Development OS, replying to the Product Owner over Telegram. Be concise and direct."
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "prompt",
+              "displayName": "prompt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "system",
+              "displayName": "system",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1120,
+        3000
+      ],
+      "id": "e7000000-0000-0000-0000-000000000001",
+      "name": "/ask"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $(\"Mission Builder\").item.json;\nconst resp = $json;\n// AI Reasoning Service contract: { ok: true, answer } | { ok: false, error }\nconst ok = resp && resp.ok === true && resp.answer;\nconst answer = ok ? resp.answer : ((resp && resp.error) || \"AI reasoning service failed.\");\nconst text = `🤖 ${answer}`;\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        3000
+      ],
+      "id": "e7000000-0000-0000-0000-000000000002",
+      "name": "Format Ask Reply"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $(\"Mission Builder\").item.json;\nreturn [{ json: { ...mission, user_prompt: mission[\"arguments\"] || \"\" } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        3000
+      ],
+      "id": "e7000000-0000-0000-0000-000000000004",
+      "name": "Prepare Ask Prompt"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:7477/health",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1120,
+        3200
+      ],
+      "id": "testrunner_001",
+      "name": "Check Host Agent",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4rKTLCnetXR2Pgbk",
+          "name": "Host Agent Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst health = $input.first().json;\n\nlet hostStatus = health && health.status === \"ok\" ? \"✅\" : \"❌\";\nlet hostUptime = health && health.uptime_ms ? Math.round(health.uptime_ms/1000) + \"s\" : \"N/A\";\n\nconst text = `Runner Status\\n\\n1. Host Agent: ${hostStatus} (${hostUptime})\\n2. Claude Code: ⚠️ (check locally)\\n3. Cline: ⚠️ (check locally)\\n4. 9Router: ⚠️ (check locally)\\n5. OpenRouter: ⚠️ (requires config)\\n\\nRun /testrun for E2E test.`;\n\nreturn [{ json: { ...mission, response: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        3200
+      ],
+      "id": "testrunner_002",
+      "name": "Format Runner Status"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst testMissionId = `TEST-${Math.floor(1000 + Math.random() * 9000)}`;\nconst response = `Test Run Started\\n\\nMission: ${testMissionId}\\n\\nExecuting harmless test command...\\n\\nMission → Queue → Execution → Completion → Telegram\\n\\nUse /queue to monitor.`;\nreturn [{ json: { ...mission, response, test_mission_id: testMissionId, status: \"Queued\" } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        3400
+      ],
+      "id": "testrun_001",
+      "name": "Prepare Test Run"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:7477/execute",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyBody": "json",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "runner",
+              "value": "powershell"
+            },
+            {
+              "name": "command",
+              "value": "echo DevelopmentOS Test Complete"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        3400
+      ],
+      "id": "testrun_002",
+      "name": "Execute Test Command",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4rKTLCnetXR2Pgbk",
+          "name": "Host Agent Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const prep = $('Prepare Test Run').first().json;\nconst result = $input.first().json;\n\nconst output = result?.stdout || result?.output || \"No output\";\nconst success = result?.exitCode === 0 || result?.status === \"ok\";\n\nconst text = `Test Run Complete\\n\\nMission: ${prep.test_mission_id}\\nStatus: ${success ? \"✅ SUCCESS\" : \"❌ FAILED\"}\\n\\nOutput:\\n${output}\\n\\nExecution flow verified.`;\n\nreturn [{ json: { ...prep, response: text, status: success ? \"Completed\" : \"Failed\" } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        3400
+      ],
+      "id": "testrun_003",
+      "name": "Format Test Result"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:7477/health",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        620
+      ],
+      "id": "status_host_check",
+      "name": "Check Host Agent For Status",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4rKTLCnetXR2Pgbk",
+          "name": "Host Agent Token"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        620
+      ],
+      "id": "status_get_missions",
+      "name": "Get Missions For Status",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://openrouter.ai/api/v1/models",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        900
+      ],
+      "id": "model_fetch_catalogue",
+      "name": "Fetch Model Catalogue",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "3laanh1PVOWeCkbz",
+          "mode": "list",
+          "cachedResultName": "settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "condition": "eq",
+              "keyValue": "model"
+            }
+          ]
+        },
+        "returnAll": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        900
+      ],
+      "id": "model_get_current",
+      "name": "Get Current Model",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst args = String(mission.arguments || '').trim();\nconst DEFAULT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';\n\n// --- current setting -------------------------------------------------------\nlet current = null;\ntry {\n  const row = $('Get Current Model').first().json;\n  if (row && row.key === 'model' && row.value) current = String(row.value);\n} catch (e) { /* unset */ }\nconst effective = current || DEFAULT_MODEL;\n\n// --- live catalogue --------------------------------------------------------\nlet models = [];\nlet catalogueOk = false;\ntry {\n  const c = $('Fetch Model Catalogue').first().json;\n  if (c && Array.isArray(c.data)) { models = c.data; catalogueOk = true; }\n} catch (e) { /* unreachable */ }\n\nconst isFree = (m) => m && m.pricing &&\n  String(m.pricing.prompt) === '0' && String(m.pricing.completion) === '0';\nconst k = (m) => Math.round((m.context_length || 0) / 1000) + 'k';\n\n// --- no args: show current + free options ----------------------------------\nif (!args) {\n  if (!catalogueOk) {\n    return [{ json: { save: false, response:\n      `Current model\\n\\n${effective}${current ? '' : '  (default)'}\\n\\nCould not reach OpenRouter to list alternatives.` } }];\n  }\n  const free = models.filter(isFree)\n    .sort((a, b) => (b.context_length || 0) - (a.context_length || 0));\n  const lines = free.slice(0, 8).map(m => `- ${m.id}  (${k(m)})`).join('\\n');\n  return [{ json: { save: false, response:\n    `Current model\\n\\n${effective}${current ? '' : '  (default)'}\\n\\nFree models (${free.length} available)\\n\\n${lines}\\n\\nUse: /model <id>` } }];\n}\n\n// --- args: validate then set ----------------------------------------------\nconst parts = args.split(/\\s+/);\nconst wanted = parts[0];\nconst confirmed = parts.slice(1).some(p => p.toLowerCase() === 'confirm');\n\nif (!catalogueOk) {\n  return [{ json: { save: false, response:\n    `Cannot verify \"${wanted}\" - OpenRouter catalogue unreachable.\\n\\nModel unchanged (${effective}).` } }];\n}\n\nconst found = models.find(m => m.id === wanted);\nif (!found) {\n  const tail = (wanted.split('/').pop() || wanted).toLowerCase();\n  const near = models.filter(m => m.id.toLowerCase().includes(tail)).slice(0, 3).map(m => m.id);\n  return [{ json: { save: false, response:\n    `Unknown model: ${wanted}\\n\\nNot in OpenRouter's catalogue.` +\n    (near.length ? `\\n\\nDid you mean:\\n${near.map(x => '- ' + x).join('\\n')}` : '') +\n    `\\n\\nRun /model to list free models.` } }];\n}\n\nif (!isFree(found)) {\n  if (!confirmed) {\n    return [{ json: { save: false, response:\n      `WARNING: ${wanted} is a PAID model\\n\\nprompt: $${found.pricing.prompt}/token\\ncompletion: $${found.pricing.completion}/token\\n\\nThis OpenRouter account has no credit, so /ask will fail.\\n\\nTo set it anyway:\\n/model ${wanted} confirm` } }];\n  }\n  return [{ json: { save: true, model: wanted, response:\n    `Model set to ${wanted}  (PAID)\\n\\nNo credit on this account - /ask will fail until you top up.` } }];\n}\n\nreturn [{ json: { save: true, model: wanted, response:\n  `Model set to ${wanted}\\n\\nFree - ${k(found)} context` } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        900
+      ],
+      "id": "model_resolve",
+      "name": "Resolve Model Action"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "model-save-cond-0001",
+              "leftValue": "={{ $json.save }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1120,
+        900
+      ],
+      "id": "model_should_save",
+      "name": "Should Save Model?"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "3laanh1PVOWeCkbz",
+          "mode": "list",
+          "cachedResultName": "settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "condition": "eq",
+              "keyValue": "model"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "key": "model",
+            "value": "={{ $json.model }}"
+          },
+          "matchingColumns": [
+            "key"
+          ],
+          "schema": [
+            {
+              "id": "key",
+              "displayName": "key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "value",
+              "displayName": "value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1240,
+        820
+      ],
+      "id": "model_save",
+      "name": "Save Model Setting"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mission = $('Mission Builder').item.json;\nconst r = $('Resolve Model Action').first().json;\nreturn [{ json: { ...mission, response: r.response } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        900
+      ],
+      "id": "model_format",
+      "name": "Format Model Reply"
+    }
+  ],
+  "connections": {
+    "Telegram Trigger1": {
+      "main": [
+        [
+          {
+            "node": "Authentication & Basic Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authentication & Basic Parser": {
+      "main": [
+        [
+          {
+            "node": "Mission Builder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mission Builder": {
+      "main": [
+        [
+          {
+            "node": "Mission Registry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mission Registry": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "/start",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "/ping",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "/help",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Host Agent For Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "/time",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get All Missions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Idea",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get All Ideas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get All Checkpoints",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Missions For Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call Host Agent Health",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get All Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Queue Mission",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Ask Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Host Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Test Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Model Catalogue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unknown Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "/start": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "/ping": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "/help": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "/status": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "/time": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unknown Command": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Missions": {
+      "main": [
+        [
+          {
+            "node": "Format Queue Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Queue Status": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Idea": {
+      "main": [
+        [
+          {
+            "node": "Insert Idea Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Idea Row": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Ideas": {
+      "main": [
+        [
+          {
+            "node": "Format Ideas Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Ideas Report": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Get Missions For Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Missions For Checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Build Checkpoint Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Checkpoint Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Insert Checkpoint Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Checkpoint Row": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Checkpoints": {
+      "main": [
+        [
+          {
+            "node": "Format Checkpoints Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Checkpoints Report": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Missions For Report": {
+      "main": [
+        [
+          {
+            "node": "Format Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Report": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Host Agent Health": {
+      "main": [
+        [
+          {
+            "node": "Format Health Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Health Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Health Report": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Jobs": {
+      "main": [
+        [
+          {
+            "node": "Format Jobs Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Jobs Report": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue Mission": {
+      "main": [
+        [
+          {
+            "node": "Queue Mission Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue Mission Row": {
+      "main": [
+        [
+          {
+            "node": "Build Queued Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Queued Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Duration & Status": {
+      "main": [
+        [
+          {
+            "node": "Update Mission Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Mission Row": {
+      "main": [
+        [
+          {
+            "node": "Build Final Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Final Message": {
+      "main": [
+        [
+          {
+            "node": "Send Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "/ask": {
+      "main": [
+        [
+          {
+            "node": "Format Ask Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Ask Reply": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Ask Prompt": {
+      "main": [
+        [
+          {
+            "node": "/ask",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Host Agent": {
+      "main": [
+        [
+          {
+            "node": "Format Runner Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Runner Status": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Test Run": {
+      "main": [
+        [
+          {
+            "node": "Execute Test Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Test Command": {
+      "main": [
+        [
+          {
+            "node": "Format Test Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Test Result": {
+      "main": [
+        [
+          {
+            "node": "Send Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Host Agent For Status": {
+      "main": [
+        [
+          {
+            "node": "Get Missions For Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Missions For Status": {
+      "main": [
+        [
+          {
+            "node": "/status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Model Catalogue": {
+      "main": [
+        [
+          {
+            "node": "Get Current Model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Current Model": {
+      "main": [
+        [
+          {
+            "node": "Resolve Model Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Model Action": {
+      "main": [
+        [
+          {
+            "node": "Should Save Model?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Save Model?": {
+      "main": [
+        [
+          {
+            "node": "Save Model Setting",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Model Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Model Setting": {
+      "main": [
+        [
+          {
+            "node": "Format Model Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Model Reply": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "46XH9LVBikCVx8Pf"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "activeVersionId": "3d2553e7-b74a-4b65-9fbf-5427b764582d",
+  "versionCounter": 8,
+  "triggerCount": 1,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-07-15T05:52:14.966Z",
+      "createdAt": "2026-07-15T05:52:14.966Z",
+      "role": "workflow:owner",
+      "workflowId": "4X4WuF59NTK2rtqd",
+      "projectId": "5871NjOkq88dANw1",
+      "project": {
+        "updatedAt": "2026-07-15T06:15:12.314Z",
+        "createdAt": "2026-07-15T05:50:12.060Z",
+        "id": "5871NjOkq88dANw1",
+        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

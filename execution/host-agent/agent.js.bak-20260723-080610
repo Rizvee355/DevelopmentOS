@@ -1,0 +1,868 @@
+// Development OS — Host Execution Agent (Layer 4)
+//
+// Runs on the Windows host (NOT inside Docker). n8n, running inside the
+// n8n container, has no access to this machine's real filesystem or to
+// PowerShell/Claude Code — this agent is the bridge: n8n calls it over
+// HTTP (via host.docker.internal), it runs the real command on the host,
+// and returns the result.
+//
+// Security model:
+//   - Requires a bearer token (config.json) on every request.
+//   - Only whitelisted execution types (powershell/node/git/claude_code/cline/codex/opencode) —
+//     no arbitrary shell string is ever accepted as-is outside those types.
+//   - `cwd` is restricted to stay inside `allowedRoot` (path-traversal safe).
+//   - Every request/result is logged to agent.log.
+//   - Runs are killed after `timeoutMs`.
+//
+// Routes: POST /execute · GET /health · GET /runners (live probe) ·
+//         GET /stats (accumulated per-runner telemetry, persisted to
+//         runner-stats.json so counters survive the frequent restarts) ·
+//         GET /profiles (Launch Profile Registry + live configured status).
+//
+// LAUNCH PROFILES: POST /execute accepts an optional `profile` naming an entry in
+// launch-profiles.json. The profile supplies provider, auth, model, env and (for
+// codex) the native --profile file. Omitting it preserves the previous behaviour
+// exactly, so existing callers are unaffected.
+//
+// Start manually with: node agent.js
+// (Autostart as a Windows service/scheduled task is a deliberate follow-up,
+// not done here — see execution/README.md.)
+
+const http = require('http');
+const os = require('os');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto'); // Operator Bridge: mints claude session ids
+
+// Best-effort CPU sample (os.loadavg() is always [0,0,0] on Windows). Only
+// called from /health, never on the hot path. ~120ms window.
+function sampleCpuPercent(windowMs) {
+  return new Promise((resolve) => {
+    const start = os.cpus();
+    setTimeout(() => {
+      try {
+        const end = os.cpus();
+        let idleDiff = 0, totalDiff = 0;
+        for (let i = 0; i < end.length; i++) {
+          const s = start[i].times, e = end[i].times;
+          const sTotal = s.user + s.nice + s.sys + s.idle + s.irq;
+          const eTotal = e.user + e.nice + e.sys + e.idle + e.irq;
+          idleDiff += (e.idle - s.idle);
+          totalDiff += (eTotal - sTotal);
+        }
+        resolve(totalDiff > 0 ? Math.round((1 - idleDiff / totalDiff) * 100) : null);
+      } catch (e) { resolve(null); }
+    }, windowMs);
+  });
+}
+
+// Windows child-process TREE kill (v0.3 hardening). `child.kill()` alone only
+// signals the direct child; on Windows an AI CLI that spawns its own
+// subprocesses (a shell, a linter, a sub-agent) can survive it, leaking a
+// zombie that outlives the mission and erodes RAM over a 72h unattended run.
+// `taskkill /T /F` kills the whole process tree rooted at pid. Falls back to
+// child.kill() if taskkill itself is unavailable/fails — never throws, since
+// a failed cleanup attempt must not crash the request it's cleaning up after.
+function killTree(child) {
+  try {
+    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, shell: false });
+  } catch (e) {
+    try { child.kill(); } catch (e2) { /* already gone */ }
+  }
+}
+
+const CONFIG = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+const PORT = CONFIG.port;
+const BIND_HOST = CONFIG.bindHost || '127.0.0.1';
+const TOKEN = CONFIG.token;
+const ALLOWED_ROOT = path.resolve(CONFIG.allowedRoot);
+const TIMEOUT_MS = CONFIG.timeoutMs || 120000;
+
+// Per-runner timeouts. One global ceiling cannot serve both `git status` (which
+// should never take 2 minutes) and an AI agent (which routinely needs longer
+// than 2 minutes to do anything real). With a single 120s limit every codex /
+// claude_code mission is killed mid-task and reported as a failure, and the
+// queue's retry logic then re-runs it to burn tokens and fail again.
+//
+// Cost of the longer window: the Queue Processor executes one mission at a
+// time, so a genuinely hung AI runner holds the queue for its full timeout.
+// The Host Agent (stop it -> nothing executes) remains the escape hatch.
+const TIMEOUT_BY_TYPE = CONFIG.timeoutMsByType || {};
+function timeoutFor(type) {
+  const t = Number(TIMEOUT_BY_TYPE[type]);
+  return Number.isFinite(t) && t > 0 ? t : TIMEOUT_MS;
+}
+const LOG_FILE = path.join(__dirname, 'agent.log');
+
+function log(line) {
+  const entry = `[${new Date().toISOString()}] ${line}`;
+  fs.appendFileSync(LOG_FILE, entry + '\n');
+  console.log(entry);
+}
+
+// ---------------------------------------------------------------------------
+// Runner telemetry (Layer 4 -> /runners dashboard)
+//
+// agent.log alone could not answer "how often does claude_code fail?": it is
+// flat text, and its RESULT line recorded only the mission id, never the runner
+// type — so a result could not even be attributed to a runner without joining
+// back to the REQUEST line. These counters make runner health a queryable fact.
+//
+// Persisted to disk because the Host Agent is restarted often (it is the kill
+// switch); in-memory-only counters would reset to zero every time and the
+// dashboard would always look healthy right after an incident. Written
+// atomically (tmp + rename) so a crash mid-write cannot leave a corrupt file
+// that breaks the agent on next boot.
+// ---------------------------------------------------------------------------
+const STATS_FILE = path.join(__dirname, 'runner-stats.json');
+
+function blankRunner() {
+  return {
+    runs: 0, ok: 0, fail: 0, timeouts: 0,
+    total_ms: 0, last_ms: null, last_exit: null,
+    last_mission: null, last_run_at: null,
+    last_ok_at: null, last_fail_at: null, last_error: null,
+    last_probe_ms: null, last_probe_at: null, last_available: null,
+  };
+}
+
+let STATS;
+try {
+  const raw = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'));
+  STATS = (raw && raw.runners) ? raw : { version: 1, since: new Date().toISOString(), runners: {} };
+} catch (e) {
+  // Missing on first boot, or unreadable/corrupt. Either way start clean rather
+  // than crash the agent — telemetry must never be able to take execution down.
+  STATS = { version: 1, since: new Date().toISOString(), runners: {} };
+}
+
+function statsFor(type) {
+  if (!STATS.runners[type]) STATS.runners[type] = blankRunner();
+  return STATS.runners[type];
+}
+
+function saveStats() {
+  try {
+    const tmp = STATS_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(STATS, null, 2));
+    fs.renameSync(tmp, STATS_FILE);
+  } catch (e) {
+    log(`STATS WRITE FAILED: ${e.message}`);
+  }
+}
+
+function recordRun(type, { ms, exitCode, killed, error, mission_id }) {
+  const s = statsFor(type);
+  const now = new Date().toISOString();
+  s.runs += 1;
+  s.total_ms += ms;
+  s.last_ms = ms;
+  s.last_exit = exitCode;
+  s.last_mission = mission_id || null;
+  s.last_run_at = now;
+  if (killed) s.timeouts += 1;
+  if (!killed && !error && exitCode === 0) {
+    s.ok += 1;
+    s.last_ok_at = now;
+  } else {
+    s.fail += 1;
+    s.last_fail_at = now;
+    s.last_error = killed ? `timeout after ${ms}ms` : (error || `exit ${exitCode}`);
+  }
+  saveStats();
+}
+
+function recordProbe(type, { ms, available, error }) {
+  const s = statsFor(type);
+  s.last_probe_ms = ms;
+  s.last_probe_at = new Date().toISOString();
+  s.last_available = !!available;
+  if (!available && error) s.last_error = `probe: ${error}`;
+}
+
+function resolveWithinRoot(rel) {
+  const resolved = path.resolve(ALLOWED_ROOT, rel || '.');
+  const ok = resolved === ALLOWED_ROOT || resolved.startsWith(ALLOWED_ROOT + path.sep);
+  return ok ? resolved : null;
+}
+
+// Each runner returns [command, args]. No runner ever passes a raw string
+// through a shell (spawn is called with shell:false) — this blocks shell
+// metacharacter injection (;, &&, |, backticks, etc.) from mission arguments.
+// ---------------------------------------------------------------------------
+// LAUNCH PROFILE REGISTRY
+//
+// Chain: Runner -> Launch Profile -> Provider -> Authentication -> Model ->
+//        Environment -> MCP -> Capabilities
+//
+// A caller names a PROFILE; it does not assemble provider details. This exists
+// because ad-hoc provider configuration is exactly how the codex misconfiguration
+// survived unnoticed: codex ignores OPENAI_API_BASE / OPENAI_API_KEY /
+// CODEX_MODEL entirely and reads ~/.codex/config.toml, so setting those env vars
+// silently did nothing while codex kept using Ollama/gemma4.
+//
+// BACKWARD COMPATIBLE BY CONSTRUCTION: a request with no `profile` behaves
+// exactly as before. Profiles are additive.
+// ---------------------------------------------------------------------------
+const PROFILES_FILE = path.join(__dirname, 'launch-profiles.json');
+
+function loadProfiles() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8'));
+    return (raw && raw.profiles) ? raw : { version: 0, profiles: {} };
+  } catch (e) {
+    // A malformed registry must never take execution down — unprofiled calls
+    // still work, profiled ones fail loudly with a clear message.
+    log(`LAUNCH PROFILES: failed to load (${e.message}) — profile launches disabled`);
+    return { version: 0, profiles: {}, _error: e.message };
+  }
+}
+let PROFILE_REGISTRY = loadProfiles();
+
+// Expand ${VAR} from the real environment. A profile stores the NAME of a
+// secret, never its value — nothing here writes a credential to disk or logs.
+function expandEnvTemplate(v) {
+  return String(v).replace(/\$\{([A-Z0-9_]+)\}/gi, (_, name) => process.env[name] || '');
+}
+
+// Resolve a profile into the concrete pieces needed to launch it.
+// Returns { ok, error, profile, name, env, codexProfile, missingEnv[] }
+function resolveProfile(name) {
+  if (!name) return { ok: true, profile: null, name: null, env: {}, codexProfile: null, missingEnv: [] };
+  const p = PROFILE_REGISTRY.profiles[name];
+  if (!p) {
+    return { ok: false, error: `Unknown launch profile "${name}". Known: ${Object.keys(PROFILE_REGISTRY.profiles).join(', ') || '(none loaded)'}` };
+  }
+
+  // Build the environment overlay from the profile.
+  const env = {};
+  const missingEnv = [];
+  for (const [k, v] of Object.entries(p.env || {})) {
+    const resolved = expandEnvTemplate(v);
+    if (!resolved) {
+      // Record the ORIGINAL template so the operator sees which variable to set.
+      missingEnv.push(`${k}=${v}`);
+    } else {
+      env[k] = resolved;
+    }
+  }
+  // An api_key profile whose key is absent cannot work — say so before launching
+  // rather than producing a confusing downstream auth error.
+  const authKey = p.authentication && p.authentication.env_key;
+  if (authKey && !process.env[authKey]) missingEnv.push(authKey);
+
+  return {
+    ok: true,
+    profile: p,
+    name,
+    env,
+    codexProfile: p.codex_profile || null,
+    missingEnv,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// OPERATOR BRIDGE (v2.1) — Interactive Human-in-the-Loop for claude_code/codex.
+//
+// Why a protocol and not phrase-detection: these runners are spawned with stdin
+// CLOSED (see the stdio note in /execute). They have no channel to ask a
+// question on and nothing to read an answer from, so an agent that "wants to
+// ask something" does not pause — it guesses and finishes. There is no natural
+// event to detect. So the contract is inverted: we TELL the runner how to ask,
+// and it asks by printing a sentinel and exiting 0. Detection is then exact
+// rather than a fuzzy match on English phrasing.
+//
+// Injected for claude_code and codex ONLY. powershell/node/git/cline receive a
+// byte-identical command line to before this feature existed.
+const OPERATOR_BRIDGE_DIRECTIVE = [
+  '',
+  '',
+  '--- DEVELOPMENTOS OPERATOR BRIDGE (runner contract) ---',
+  'You are running non-interactively: stdin is closed. If you ask a question in',
+  'prose, NOBODY will ever see it and nothing will answer. Do not do that.',
+  '',
+  'If you need ANY operator input to continue — a question, a choice, a',
+  'confirmation, a missing value, a filename, a path, or a decision — then:',
+  '  1. Stop immediately. Do NOT guess, invent a default, or skip the step.',
+  '  2. Print EXACTLY one line, no code fence, no surrounding commentary:',
+  '     <<<OPERATOR_INPUT_REQUIRED>>>{"question":"...","context":"..."}<<<END>>>',
+  '     "question" = the single question for the operator, plain language.',
+  '     "context"  = short note on what you have done so far (optional).',
+  '     It MUST be ONE line of valid JSON between those two markers.',
+  '  3. Exit immediately.',
+  '',
+  'Your conversation is preserved. The operator answers in Telegram and you are',
+  'resumed IN THIS SAME SESSION with their reply as the next message; continue',
+  'from exactly where you stopped. Ask ONE question at a time. You may repeat',
+  'this cycle as many times as needed.',
+  'If you need nothing, just do the work and never print the marker.',
+  '--- END OPERATOR BRIDGE ---',
+].join('\n');
+
+const withBridge = (prompt) => String(prompt || '') + OPERATOR_BRIDGE_DIRECTIVE;
+
+// Primary detection: the exact sentinel. Fallback: if the model emitted the
+// markers but malformed the JSON, we still pause and pass the raw text through
+// rather than losing the request and letting the mission complete on a guess.
+const BRIDGE_RE = /<<<OPERATOR_INPUT_REQUIRED>>>([\s\S]*?)<<<END>>>/;
+function parseOperatorRequest(out) {
+  const m = BRIDGE_RE.exec(String(out || ''));
+  if (!m) return null;
+  const raw = m[1].trim();
+  let question = '', context = '';
+  try {
+    const j = JSON.parse(raw);
+    question = String(j.question || '').trim();
+    context = String(j.context || '').trim();
+  } catch {
+    question = raw.replace(/\s+/g, ' ').slice(0, 500);
+  }
+  if (!question) return null;
+  return { question, context };
+}
+
+// codex cannot pin a session id on first run (no such flag on `codex exec`), so
+// we scrape the one it prints and fall back to `resume --last`. claude CAN pin
+// one via --session-id, so its resume is exact and concurrency-safe.
+const CODEX_SESSION_RE = /session\s*(?:id)?\s*[:=]\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+const RUNNERS = {
+  powershell: (a) => ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', String(a.script || '')]],
+  node: (a) => ['node', [String(a.script || ''), ...(Array.isArray(a.scriptArgs) ? a.scriptArgs.map(String) : [])]],
+  git: (a) => ['git', Array.isArray(a.args) ? a.args.map(String) : String(a.args || '').split(/\s+/).filter(Boolean)],
+  // Auto-approve/no-permission-prompt mode, for both claude_code and cline
+  // below, is enabled by explicit Chief Architect instruction (2026-07-14,
+  // see architecture/decision-log.md D-011) — not a default I chose. It
+  // means any mission reaching this runner executes fully autonomously
+  // (file edits, shell commands, etc.) with no per-action confirmation.
+  // Still bounded by: Telegram auth (only one authorized user can create a
+  // mission at all), allowedRoot sandboxing, the process timeout, and full
+  // request/result logging — but there is no in-the-loop review anymore.
+  // Operator Bridge: the bridge directive is appended on the FIRST turn only.
+  // On resume the prompt is the operator's literal answer — the contract is
+  // already in the conversation, and re-appending it would restate the rules as
+  // if they were part of the operator's reply.
+  claude_code: (a) => {
+    const args = ['-p'];
+    if (a._resumeSession) {
+      args.push(String(a.prompt || ''), '--resume', String(a._resumeSession));
+    } else {
+      args.push(withBridge(a.prompt));
+      if (a._sessionId) args.push('--session-id', String(a._sessionId));
+    }
+    args.push('--dangerously-skip-permissions');
+    return [CONFIG.claudeCli || 'claude', args];
+  },
+  // Layer 8: Cline CLI via 9router (configured separately with `cline auth`,
+  // not this agent). `--thinking none` avoids Cline's default
+  // `reasoning_effort: "auto"`, which this backend's vLLM server rejects
+  // (confirmed via manual test).
+  // `cline` on this host is a JS entrypoint, not an .exe, so it must be run
+  // through node. Spawning 'cline' directly ENOENTs: the PATH entry is a
+  // PowerShell/cmd shim and spawn() runs with shell:false (deliberately — that
+  // is what blocks injection). Same reason claudeCli now points at the real
+  // bin/claude.exe rather than the shim name.
+  cline: (a) => [process.execPath, [CONFIG.clineEntry, '--json', '--auto-approve', 'true', '--thinking', 'none', '-P', 'openai', String(a.prompt || '')]],
+  // `codex exec` is Codex's non-interactive mode. A real .exe, so unlike cline
+  // it needs no node wrapper.
+  //
+  // --sandbox workspace-write is REAL enforcement, done by Codex itself: the
+  // agent may write inside its working root and is blocked from the rest of the
+  // disk. This is the only genuine filesystem boundary in this system.
+  //
+  // Do NOT "simplify" this to --dangerously-bypass-approvals-and-sandbox for
+  // parity with claude_code's D-011 autonomy. allowedRoot is NOT a sandbox: it
+  // only validates the cwd handed to spawn, so any runner can already reach any
+  // absolute path (proven 2026-07-17: a powershell mission with cwd inside
+  // allowedRoot read C:\Users\HP\.ssh successfully). Bypassing Codex's sandbox
+  // would therefore remove the ONLY thing actually stopping an autonomous agent
+  // from touching ~/.ssh, ~/.aws and ~/.claude — not merely reduce it to parity.
+  //
+  // --skip-git-repo-check: codex refuses to run outside a git repo by default,
+  // and the roots span non-repo directories. cwd comes from spawn (workDir,
+  // already validated), so -C is unnecessary.
+  // `--profile <name>` layers $CODEX_HOME/<name>.config.toml over the base config.
+  // This is CODEX'S OWN mechanism, not a DevelopmentOS invention — it is the only
+  // supported way to select provider+model without editing the global config.toml.
+  // Without a profile the behaviour is unchanged (base config applies), which is
+  // what preserves backward compatibility.
+  codex: (a) => {
+    const args = ['exec'];
+    // `codex exec resume <SESSION_ID> <PROMPT>` — subcommand comes first.
+    if (a._resumeSession) args.push('resume', String(a._resumeSession));
+    args.push('--sandbox', 'workspace-write', '--skip-git-repo-check');
+    if (a._codexProfile) args.push('--profile', String(a._codexProfile));
+    // Bridge directive on first turn only, same rule as claude_code.
+    args.push(a._resumeSession ? String(a.prompt || '') : withBridge(a.prompt));
+    return [CONFIG.codexCli || 'codex', args];
+  },
+  // OpenCode (execution profile system, v0.3). `opencode run` is its non-interactive
+  // mode, mirroring `claude -p` / `codex exec`. `--auto` is OpenCode's own
+  // equivalent of claude_code's `--dangerously-skip-permissions` / cline's
+  // `--auto-approve true` (per decision D-011's already-established autonomy
+  // pattern for AI runners reached through the queue). NOT wired into the
+  // Operator Bridge — deliberately out of scope this pass, so it never sets
+  // `_sessionId`/`_resumeSession` and `bridged` below stays claude_code/codex-only.
+  // Provider/model selection is via a Launch Profile's `OPENCODE_CONFIG` env
+  // var (a devos-managed per-profile config file, mirroring codex's own
+  // `--profile` mechanism) plus `-m <provider/model>` — never opencode's
+  // interactive `/connect` credential store.
+  opencode: (a) => {
+    const args = ['run'];
+    if (a._model) args.push('-m', String(a._model));
+    args.push('--auto', String(a.prompt || ''));
+    return [CONFIG.opencodeCli || 'opencode', args];
+  },
+};
+
+// Availability probes for /runners. Fixed commands with no user input, so
+// there is nothing to inject; still spawned with shell:false for consistency.
+const PROBES = {
+  powershell: () => ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()']],
+  node: () => [process.execPath, ['--version']],
+  git: () => ['git', ['--version']],
+  claude_code: () => [CONFIG.claudeCli, ['--version']],
+  cline: () => [process.execPath, [CONFIG.clineEntry, '--version']],
+  codex: () => [CONFIG.codexCli, ['--version']],
+  opencode: () => [CONFIG.opencodeCli, ['--version']],
+};
+
+// Per-runner probe timeout. Native tools (powershell/node/git) answer --version
+// in well under a second. The Node-wrapped AI CLIs cold-start much slower on
+// Windows: `claude --version` alone measured ~9s, and under concurrent probing
+// it tipped over a flat 10s window and reported a FALSE "timeout" — masking a
+// perfectly healthy primary runner. Give those three real headroom; keep the
+// fast tools tight so a genuinely dead runner still reports quickly.
+const PROBE_TIMEOUT_DEFAULT = 10000;
+const PROBE_TIMEOUT_BY_TYPE = {
+  claude_code: 30000,
+  cline: 30000,
+  codex: 30000,
+  opencode: 30000,
+};
+function probeTimeoutFor(name) {
+  return PROBE_TIMEOUT_BY_TYPE[name] || PROBE_TIMEOUT_DEFAULT;
+}
+
+function probe(cmd, args, timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (r) => { if (!done) { done = true; resolve(r); } };
+    let child;
+    try {
+      // Same stdin reasoning as /execute: probes are non-interactive, so hand the
+      // child a null stdin rather than an open pipe nothing will ever close.
+      // Measured on this host: `node cline --version` takes 3.9s with stdin
+      // inherited vs 2.2s with stdin closed, and cline intermittently hit the
+      // full 30s probe timeout with an open pipe.
+      child = spawn(cmd, args, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      return finish({ available: false, error: e.code || String(e.message || e) });
+    }
+    let out = '';
+    const timer = setTimeout(() => {
+      killTree(child);
+      finish({ available: false, error: 'timeout' });
+    }, timeoutMs);
+    const grab = (d) => { if (out.length < 300) out += d.toString(); };
+    child.stdout.on('data', grab);
+    child.stderr.on('data', grab);
+    child.on('error', (e) => { clearTimeout(timer); finish({ available: false, error: e.code || String(e.message || e) }); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      finish({ available: code === 0, exitCode: code, version: (out.trim().split('\n')[0] || '').slice(0, 60) || null });
+    });
+  });
+}
+
+const STARTED_AT = Date.now();
+
+const server = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/health') {
+    const auth = req.headers['authorization'] || '';
+    if (auth !== `Bearer ${TOKEN}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    sampleCpuPercent(120).then((cpuPct) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        status: 'ok',
+        uptime_ms: Date.now() - STARTED_AT,
+        allowedRoot: ALLOWED_ROOT,
+        ramFreeMb: Math.round(os.freemem() / 1e6),
+        ramTotalMb: Math.round(os.totalmem() / 1e6),
+        cpuPct,
+      }));
+    });
+    return;
+  }
+
+  // Runner availability. /health answers "is the host alive"; this answers
+  // "can the host actually execute anything" — which is what /testrunners and
+  // the Execution Manager's routing need before choosing a runner.
+  if (req.method === 'GET' && req.url === '/runners') {
+    const auth = req.headers['authorization'] || '';
+    if (auth !== `Bearer ${TOKEN}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const names = Object.keys(PROBES);
+    Promise.all(names.map((n) => {
+      const [cmd, args] = PROBES[n]();
+      // Measure probe latency per runner — this is the "latency" column the
+      // dashboard shows, and it is also how a degrading runner (still available
+      // but crawling) becomes visible before it starts failing outright.
+      const t0 = Date.now();
+      return probe(cmd, args, probeTimeoutFor(n)).then((r) => {
+        const ms = Date.now() - t0;
+        recordProbe(n, { ms, available: r.available, error: r.error });
+        return { ...r, probe_ms: ms };
+      });
+    })).then((results) => {
+      const runners = {};
+      names.forEach((n, i) => { runners[n] = results[i]; });
+      const available = names.filter((n) => runners[n].available);
+      saveStats();
+      log(`/runners -> ${available.length}/${names.length} available: ${available.join(',')}`);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        status: 'ok',
+        available_count: available.length,
+        total: names.length,
+        available,
+        runners,
+      }));
+    }).catch((e) => {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: String(e && e.message || e) }));
+    });
+    return;
+  }
+
+  // Accumulated per-runner execution telemetry. Deliberately does NOT probe
+  // anything: /runners is the live-liveness call (seconds, spawns 6 processes),
+  // this is a cheap read of counters so a dashboard can poll it freely.
+  if (req.method === 'GET' && req.url === '/stats') {
+    const auth = req.headers['authorization'] || '';
+    if (auth !== `Bearer ${TOKEN}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const runners = {};
+    for (const [type, s] of Object.entries(STATS.runners)) {
+      runners[type] = {
+        ...s,
+        avg_ms: s.runs > 0 ? Math.round(s.total_ms / s.runs) : null,
+        success_rate: s.runs > 0 ? Math.round((s.ok / s.runs) * 100) : null,
+      };
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      status: 'ok',
+      since: STATS.since,           // counters persist across restarts; this is when they were first started
+      agent_uptime_ms: Date.now() - STARTED_AT,
+      runners,
+    }));
+    return;
+  }
+
+  // Launch Profile Registry, with live configuration status. Re-reads the file
+  // on each call so an operator can edit profiles without restarting the agent.
+  // NEVER returns a secret — only whether the named env var is present.
+  if (req.method === 'GET' && req.url === '/profiles') {
+    const auth = req.headers['authorization'] || '';
+    if (auth !== `Bearer ${TOKEN}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    PROFILE_REGISTRY = loadProfiles();
+    const out = {};
+    for (const [name, p] of Object.entries(PROFILE_REGISTRY.profiles)) {
+      const r = resolveProfile(name);
+      out[name] = {
+        runner: p.runner,
+        display_name: p.display_name,
+        provider: p.provider,
+        model: (p.model && p.model.id) || null,
+        auth_mode: p.authentication ? p.authentication.mode : null,
+        codex_profile: p.codex_profile || null,
+        capabilities: p.capabilities || [],
+        priority: p.priority,
+        fallback_order: p.fallback_order,
+        status: p.status,
+        // The operationally useful bit: is this profile actually usable RIGHT NOW?
+        configured: r.ok && r.missingEnv.length === 0,
+        missing: r.ok ? r.missingEnv : [],
+        requires_service: p.requires_service || null,
+        evidence: p.evidence || null,
+        warnings: p.warnings || [],
+      };
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      status: 'ok',
+      version: PROFILE_REGISTRY.version,
+      updated: PROFILE_REGISTRY.updated || null,
+      load_error: PROFILE_REGISTRY._error || null,
+      count: Object.keys(out).length,
+      configured_count: Object.values(out).filter(p => p.configured).length,
+      profiles: out,
+    }));
+    return;
+  }
+
+  if (req.method !== 'POST' || req.url !== '/execute') {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Not found. POST /execute, GET /health, GET /runners, GET /stats or GET /profiles only.' }));
+    return;
+  }
+
+  const auth = req.headers['authorization'] || '';
+  if (auth !== `Bearer ${TOKEN}`) {
+    log(`REJECTED unauthorized request from ${req.socket.remoteAddress}`);
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Unauthorized' }));
+    return;
+  }
+
+  let body = '';
+  req.on('data', (chunk) => { body += chunk; if (body.length > 1e6) req.destroy(); });
+  req.on('end', () => {
+    let payload;
+    try {
+      payload = JSON.parse(body || '{}');
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+      return;
+    }
+
+    const { mission_id, type, cwd, profile } = payload;
+    // MANUAL_OVERRIDE: an explicit, operator-only execution mode. When true, the
+    // allowedRoot guard is skipped and the runner is launched from exactly the
+    // requested cwd. This is NOT automatic and NOT a routing change — it is set
+    // only by the /direct Telegram command (itself gated to the authorized
+    // operator) and travels as an internal payload field, never from client args.
+    // Nothing in this file ever sets it conditionally; it is passed through as-is.
+    // The only behavioural difference vs normal execution is the missing
+    // resolveWithinRoot call below. Queue, logging, gates, profiles are unchanged.
+    const override = !!payload.override;
+
+    // Reload the registry from disk on every call, same as GET /profiles
+    // already does. Found live 2026-07-22: without this, an edited
+    // launch-profiles.json (e.g. a corrected model id) silently did not take
+    // effect for actual execution until an operator happened to call
+    // GET /profiles or restart the agent - a stale in-memory cache
+    // contradicting this file's own stated design goal ("operator can edit
+    // profiles without restarting"). The file is small; re-parsing it per
+    // request is cheap and removes the staleness footgun entirely.
+    PROFILE_REGISTRY = loadProfiles();
+
+    // Resolve the launch profile BEFORE doing anything else, so a bad profile
+    // name or a missing credential is reported as such instead of surfacing
+    // later as a confusing provider/auth error.
+    const resolved = resolveProfile(profile);
+    if (!resolved.ok) {
+      log(`REJECTED bad profile: ${profile}`);
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: resolved.error }));
+      return;
+    }
+    if (resolved.profile) {
+      // A profile pins the runner. Honour it, but refuse a contradictory request
+      // rather than silently running something other than what was asked for.
+      if (type && type !== resolved.profile.runner) {
+        log(`REJECTED profile/type mismatch: profile=${profile} wants ${resolved.profile.runner}, request said ${type}`);
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          error: `Launch profile "${profile}" runs on "${resolved.profile.runner}" but the request asked for type "${type}".`,
+        }));
+        return;
+      }
+      if (resolved.missingEnv.length) {
+        log(`REJECTED profile ${profile}: missing env ${resolved.missingEnv.join(',')}`);
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          error: `Launch profile "${profile}" is not configured on this host. Missing: ${resolved.missingEnv.join(', ')}.`,
+          profile_status: resolved.profile.status,
+          hint: resolved.profile.evidence || undefined,
+        }));
+        return;
+      }
+    }
+
+    const effectiveType = (resolved.profile && resolved.profile.runner) || type;
+    log(`REQUEST mission=${mission_id} type=${effectiveType}`
+      + (resolved.name ? ` profile=${resolved.name} provider=${resolved.profile.provider}` : '')
+      + ` cwd=${cwd || '(root)'} timeout=${timeoutFor(effectiveType)}ms`);
+
+    const runnerFn = RUNNERS[effectiveType];
+    if (!runnerFn) {
+      log(`REJECTED unknown type: ${effectiveType}`);
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `Unknown type "${effectiveType}". Allowed: ${Object.keys(RUNNERS).join(', ')}` }));
+      return;
+    }
+
+    const workDir = override
+      ? path.resolve(cwd || '.')
+      : resolveWithinRoot(cwd);
+    if (!override && workDir === null) {
+      log(`REJECTED path traversal attempt: ${cwd}`);
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'cwd resolves outside allowedRoot' }));
+      return;
+    }
+    if (override) {
+      // Don't log the real path — keep the audit trail lean; the mission row
+      // already records override=true for history. Note that allowedRoot is a
+      // cwd-guard, not a filesystem sandbox: every runner can still reach any
+      // absolute path. MANUAL_OVERRIDE only removes the cwd restriction because
+      // the operator explicitly asked DevOS to act as a pure dispatcher.
+      log(`OVERRIDE mission=${mission_id} type=${effectiveType}${resolved.name ? ' profile=' + resolved.name : ''} execution_mode=MANUAL_OVERRIDE`);
+    }
+
+    // Operator Bridge session plumbing. Only claude_code/codex participate;
+    // every other runner is untouched and gets no session flags at all.
+    const bridged = effectiveType === 'claude_code' || effectiveType === 'codex';
+    const resumeSession = bridged && payload.resume_session_id
+      ? String(payload.resume_session_id) : '';
+    // Mint the id ourselves on first run so the conversation is resumable even
+    // for direct /execute calls that supply none. codex ignores this (it cannot
+    // pin a session id) and we scrape its own id from stdout instead.
+    const sessionId = resumeSession
+      || (bridged ? String(payload.session_id || crypto.randomUUID()) : '');
+    if (bridged && resumeSession) {
+      log(`RESUME mission=${mission_id} type=${effectiveType} session=${resumeSession}`);
+    }
+
+    let cmd, cmdArgs;
+    try {
+      // `_codexProfile` is how the resolved profile reaches the codex runner.
+      // Prefixed with _ to mark it as internal, not part of the public payload.
+      [cmd, cmdArgs] = runnerFn({
+        ...payload,
+        _codexProfile: resolved.codexProfile,
+        _sessionId: effectiveType === 'claude_code' ? sessionId : '',
+        _resumeSession: resumeSession,
+        // Threads a resolved profile's pinned model into the opencode runner
+        // (`-m provider/model`), the same way _codexProfile threads codex's
+        // provider selection. Empty for every other runner and for unprofiled
+        // calls — additive, no behaviour change outside opencode.
+        _model: (resolved.profile && resolved.profile.model && resolved.profile.model.id) || '',
+      });
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `Bad arguments for type "${effectiveType}": ${e.message}` }));
+      return;
+    }
+
+    // Profile environment overlays the agent's own environment. Empty for every
+    // profile that needs no env (and for unprofiled calls), so the spawn
+    // environment is byte-identical to before in the backward-compatible path.
+    const spawnEnv = Object.keys(resolved.env).length
+      ? { ...process.env, ...resolved.env }
+      : process.env;
+
+    let child;
+    try {
+      // stdio: stdin MUST be closed, not left as an open pipe.
+      //
+      // `codex exec` reads stdin for additional input even when a prompt is
+      // passed as an argument ("Reading additional input from stdin..."). Node's
+      // default stdio gives the child an open pipe that nothing ever writes to or
+      // closes, so codex blocks waiting for EOF and is eventually killed at the
+      // full timeout. Observed: mission PROFILE-E2E ran 900056ms and was KILLED,
+      // while the identical command from a shell finished in ~30s — the shell
+      // supplied EOF, the agent did not.
+      //
+      // 'ignore' hands the child a null stdin, which is correct for every runner
+      // here: all of them are non-interactive by design.
+      child = spawn(cmd, cmdArgs, {
+        cwd: workDir, shell: false, windowsHide: true, env: spawnEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (e) {
+      log(`SPAWN ERROR mission=${mission_id}: ${e.message}`);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+      return;
+    }
+
+    let stdout = '', stderr = '', settled = false, killed = false;
+    const startedAt = Date.now();
+    const runTimeout = timeoutFor(effectiveType);
+    const killTimer = setTimeout(() => {
+      if (settled) return;
+      killed = true;
+      killTree(child);
+      stderr += `\n[agent] Killed: exceeded timeoutMs (${runTimeout}ms for type "${type}")`;
+    }, runTimeout);
+
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      const ms = Date.now() - startedAt;
+      recordRun(effectiveType, { ms, exitCode: code, killed, mission_id });
+      // Runner type and duration are now on the RESULT line too, so agent.log
+      // stays independently readable without joining back to REQUEST.
+      // Operator Bridge: a paused run is NOT a failure and NOT a completion.
+      // Only claude_code/codex can pause, and only via the exact sentinel, so
+      // every other runner takes the original path byte-for-byte.
+      const opReq = bridged && !killed ? parseOperatorRequest(stdout) : null;
+      // codex prints its own session id; claude uses the one we pinned.
+      const codexSid = effectiveType === 'codex'
+        ? (CODEX_SESSION_RE.exec(stdout) || CODEX_SESSION_RE.exec(stderr) || [])[1] || ''
+        : '';
+      const effSession = effectiveType === 'codex'
+        ? (codexSid || resumeSession || '') : sessionId;
+
+      log(`RESULT mission=${mission_id} type=${effectiveType}${resolved.name ? ' profile=' + resolved.name : ''}${override ? ' mode=MANUAL_OVERRIDE' : ''} exit=${code} ms=${ms}${killed ? ' KILLED(timeout)' : ''}${opReq ? ' status=WAITING_FOR_OPERATOR' : ''}`);
+      if (opReq) {
+        log(`OPERATOR_INPUT_REQUIRED mission=${mission_id} session=${effSession || '(none)'} q=${opReq.question.slice(0, 160)}`);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        exitCode: code,
+        durationMs: ms,
+        timedOut: killed,
+        stdout: stdout.slice(0, 8000),
+        stderr: stderr.slice(0, 4000),
+        // New, additive fields. Absent/false for every non-bridged runner, so
+        // existing consumers that ignore them behave exactly as before.
+        waitingForOperator: !!opReq,
+        operatorQuestion: opReq ? opReq.question : '',
+        operatorContext: opReq ? opReq.context : '',
+        sessionId: effSession,
+        // codex resume needs SOME handle; --last is the documented fallback
+        // when it did not print an id we could scrape.
+        resumeHandle: effectiveType === 'codex' && !effSession && opReq ? '--last' : '',
+      }));
+    });
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      const ms = Date.now() - startedAt;
+      recordRun(effectiveType, { ms, exitCode: null, killed: false, error: err.message, mission_id });
+      log(`ERROR mission=${mission_id} type=${effectiveType}${resolved.name ? ' profile=' + resolved.name : ''} ms=${ms}: ${err.message}`);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    });
+  });
+});
+
+server.listen(PORT, BIND_HOST, () => {
+  log(`Host agent listening on ${BIND_HOST}:${PORT}, allowed root: ${ALLOWED_ROOT}`);
+});

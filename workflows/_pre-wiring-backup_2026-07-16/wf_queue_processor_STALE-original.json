@@ -1,0 +1,452 @@
+{
+  "updatedAt": "2026-07-15T06:02:04.256Z",
+  "createdAt": "2026-07-15T05:52:14.966Z",
+  "id": "5tciQaZn57gBfGzT",
+  "name": "DevOS - Queue Processor",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000001",
+      "name": "Every Minute"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000002",
+      "name": "Get All Missions"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json);\nconst queued = rows.filter(r => r.status === \"Queued\");\n\nfunction isEligible(r) {\n  if (!r.depends_on) return true;\n  const dep = rows.find(x => x.mission_id === r.depends_on);\n  return !!dep && dep.status === \"Completed\";\n}\n\nconst eligible = queued.filter(isEligible);\nconst priorityRank = { High: 0, Low: 1 };\neligible.sort((a, b) => {\n  const pa = priorityRank[a.priority] ?? 1;\n  const pb = priorityRank[b.priority] ?? 1;\n  if (pa !== pb) return pa - pb;\n  return new Date(a.created_at) - new Date(b.created_at);\n});\n\nif (eligible.length === 0) return [];\nreturn [{ json: eligible[0] }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000003",
+      "name": "Pick Next Eligible Mission"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "mission_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.mission_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "Processing",
+            "started_at": "={{ new Date().toISOString() }}"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "started_at",
+              "displayName": "started_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000004",
+      "name": "Mark Processing"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parses `arguments` into a host-agent execution request.\n// Convention: a prefix picks the runner; everything after it is the payload.\n//   git:<args>       -> git <args>                (e.g. \"git:status\")\n//   node:<path>       -> node <path>                (path relative to allowedRoot)\n//   claude:<prompt>   -> claude -p \"<prompt>\"        (headless/print mode)\n//   ps:<script> / (no prefix) -> powershell -Command \"<script>\"\nconst m = $('Pick Next Eligible Mission').item.json;\nconst args = m.arguments || \"\";\n\nlet type = \"powershell\";\nlet extra = {};\n\nif (args.startsWith(\"git:\")) {\n  type = \"git\";\n  extra = { args: args.slice(4).trim().split(/\\s+/).filter(Boolean) };\n} else if (args.startsWith(\"node:\")) {\n  type = \"node\";\n  extra = { script: args.slice(5).trim() };\n} else if (args.startsWith(\"claude:\")) {\n  type = \"claude_code\";\n  extra = { prompt: args.slice(7).trim() };\n} else if (args.startsWith(\"ps:\")) {\n  extra = { script: args.slice(3).trim() };\n} else {\n  extra = { script: args };\n}\n\nreturn [{ json: { mission_id: m.mission_id, type, cwd: \"\", ...extra } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "e3000000-0000-0000-0000-000000000001",
+      "name": "Prepare Execution Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:7477/execute",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 125000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1100,
+        0
+      ],
+      "id": "e3000000-0000-0000-0000-000000000002",
+      "name": "Call Host Agent",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4rKTLCnetXR2Pgbk",
+          "name": "Host Agent Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\nconst resp = $json;\n\nconst maxRetries = m.max_retries ? Number(m.max_retries) : 3;\nconst retryCount = m.retry_count ? Number(m.retry_count) : 0;\n\nconst now = new Date();\nconst duration_ms = Math.abs(now - new Date(m.started_at || m.created_at));\n\n// A response with a numeric exitCode came from the agent itself.\n// Anything else (connection refused, timeout, non-2xx, etc.) is an HTTP-level\n// failure caught by the node's onError:continueErrorOutput setting.\nconst isAgentResponse = typeof resp.exitCode === \"number\";\nconst exitCode = isAgentResponse ? resp.exitCode : -1;\nconst stdout = isAgentResponse ? (resp.stdout || \"\") : \"\";\nconst stderr = isAgentResponse\n  ? (resp.stderr || \"\")\n  : (resp.error?.message || resp.message || JSON.stringify(resp).slice(0, 500) || \"Host agent unreachable\");\n\nlet status, last_error, result, notify_text, newRetryCount = retryCount;\n\nif (exitCode === 0) {\n  status = \"Completed\";\n  result = stdout.slice(0, 3500) || \"(no output)\";\n  last_error = \"\";\n  notify_text = `✅ Mission Completed\\n\\n— ${m.mission_id} · ${m.command} · ${duration_ms}ms\\n\\n${result}`;\n} else {\n  newRetryCount = retryCount + 1;\n  last_error = (stderr || `Exit code ${exitCode}`).slice(0, 1000);\n  result = \"\";\n  if (newRetryCount < maxRetries) {\n    status = \"Queued\";\n    notify_text = `⚠️ Mission Failed — Retrying (${newRetryCount}/${maxRetries})\\n\\n— ${m.mission_id} · ${m.command}\\n\\n${last_error}`;\n  } else {\n    status = \"Failed\";\n    notify_text = `❌ Mission Failed (max retries reached)\\n\\n— ${m.mission_id} · ${m.command}\\n\\n${last_error}`;\n  }\n}\n\nreturn [{ json: {\n  ...m,\n  status,\n  retry_count: newRetryCount,\n  last_error,\n  result,\n  completed_at: (status === \"Completed\" || status === \"Failed\") ? now.toISOString() : \"\",\n  duration_ms,\n  notify_text\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "e3000000-0000-0000-0000-000000000003",
+      "name": "Finalize Outcome"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions",
+          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "mission_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.mission_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "={{ $json.status }}",
+            "retry_count": "={{ $json.retry_count }}",
+            "last_error": "={{ $json.last_error }}",
+            "result": "={{ $json.result }}",
+            "completed_at": "={{ $json.completed_at }}",
+            "duration_ms": "={{ $json.duration_ms }}"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "retry_count",
+              "displayName": "retry_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_error",
+              "displayName": "last_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "completed_at",
+              "displayName": "completed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000006",
+      "name": "Write Final Outcome"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Finalize Outcome').item.json.chat_id }}",
+        "text": "={{ $('Finalize Outcome').item.json.notify_text }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000007",
+      "name": "Notify Outcome",
+      "webhookId": "6b6f6c8e-9d3a-4c2f-9a1e-2b7c8d4e5f6a",
+      "credentials": {
+        "telegramApi": {
+          "id": "eCT5S1HJMjJYSOmv",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Minute": {
+      "main": [
+        [
+          {
+            "node": "Get All Missions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Missions": {
+      "main": [
+        [
+          {
+            "node": "Pick Next Eligible Mission",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Next Eligible Mission": {
+      "main": [
+        [
+          {
+            "node": "Mark Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Processing": {
+      "main": [
+        [
+          {
+            "node": "Prepare Execution Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Execution Request": {
+      "main": [
+        [
+          {
+            "node": "Call Host Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Host Agent": {
+      "main": [
+        [
+          {
+            "node": "Finalize Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize Outcome": {
+      "main": [
+        [
+          {
+            "node": "Write Final Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Final Outcome": {
+      "main": [
+        [
+          {
+            "node": "Notify Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "46XH9LVBikCVx8Pf"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "versionId": "0cd326b0-139c-40fc-bf97-e4b18e90dcbb",
+  "activeVersionId": null,
+  "versionCounter": 4,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-07-15T05:52:14.968Z",
+      "createdAt": "2026-07-15T05:52:14.968Z",
+      "role": "workflow:owner",
+      "workflowId": "5tciQaZn57gBfGzT",
+      "projectId": "5871NjOkq88dANw1",
+      "project": {
+        "updatedAt": "2026-07-15T05:53:36.686Z",
+        "createdAt": "2026-07-15T05:50:12.060Z",
+        "id": "5871NjOkq88dANw1",
+        "name": "Riasad DevOS <riasad.claudepro@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

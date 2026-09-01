@@ -1,0 +1,233 @@
+{
+  "updatedAt": "2026-07-16T14:30:00.000Z",
+  "createdAt": "2026-07-15T11:21:47.246Z",
+  "id": "aiReasoningSvc001",
+  "name": "DevOS - AI Reasoning Service",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "prompt"
+            },
+            {
+              "name": "system"
+            },
+            {
+              "name": "model"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a1000000-0000-0000-0000-000000000001",
+      "name": "When Called"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Single place the reasoning model/config lives.\n// Resolution order: caller override -> `settings` Data Table (/model) -> default.\nconst DEFAULT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';\nconst DEFAULT_SYSTEM = 'You are the reasoning backend for Development OS, a self-hosted automation system. Answer directly, concisely, and practically.';\n\nconst input = $('When Called').first().json;\n\n// The settings lookup node is alwaysOutputData + continueRegularOutput, so a\n// missing row or a disabled module arrives as an item without `value`.\nlet saved = null;\ntry {\n  const row = $input.first().json;\n  if (row && row.key === 'model' && row.value) saved = String(row.value);\n} catch (e) { /* no saved setting */ }\n\nconst model = (input.model && String(input.model)) || saved || DEFAULT_MODEL;\n\nreturn [{ json: {\n  model,\n  system: input.system || DEFAULT_SYSTEM,\n  prompt: input.prompt || '',\n  model_source: (input.model ? 'caller' : (saved ? 'settings' : 'default'))\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "a1000000-0000-0000-0000-000000000002",
+      "name": "AI Config"
+    },
+    {
+      "parameters": {
+        "model": "={{ $json.model }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        440,
+        200
+      ],
+      "id": "a1000000-0000-0000-0000-000000000003",
+      "name": "OpenRouter Model",
+      "credentials": {
+        "openRouterApi": {
+          "id": "ZyPqmPRreRRK1MFR",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('AI Config').item.json.system }}\n\n---\n\n{{ $('AI Config').item.json.prompt }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "onError": "continueErrorOutput",
+      "position": [
+        440,
+        0
+      ],
+      "id": "a1000000-0000-0000-0000-000000000004",
+      "name": "Reason"
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $json;\nconst hasText = resp && typeof resp.text === 'string';\nreturn [{ json: hasText\n  ? { ok: true, answer: resp.text.trim() }\n  : { ok: false, answer: null, error: resp?.error?.message || resp?.message || 'AI reasoning service failed.' }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "a1000000-0000-0000-0000-000000000005",
+      "name": "Format Result"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "3laanh1PVOWeCkbz",
+          "mode": "list",
+          "cachedResultName": "settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "condition": "eq",
+              "keyValue": "model"
+            }
+          ]
+        },
+        "returnAll": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -40,
+        300
+      ],
+      "id": "get_model_setting",
+      "name": "Get Model Setting",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Get Model Setting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Config": {
+      "main": [
+        [
+          {
+            "node": "Reason",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Reason",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reason": {
+      "main": [
+        [
+          {
+            "node": "Format Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Model Setting": {
+      "main": [
+        [
+          {
+            "node": "AI Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "46XH9LVBikCVx8Pf"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "versionId": "f704467a-4bc7-4bcc-b716-56c1efde0a0f",
+  "activeVersionId": "f704467a-4bc7-4bcc-b716-56c1efde0a0f",
+  "versionCounter": 1,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-07-15T11:21:47.283Z",
+      "createdAt": "2026-07-15T11:21:47.283Z",
+      "role": "workflow:owner",
+      "workflowId": "aiReasoningSvc001",
+      "projectId": "5871NjOkq88dANw1",
+      "project": {
+        "updatedAt": "2026-07-15T06:15:12.314Z",
+        "createdAt": "2026-07-15T05:50:12.060Z",
+        "id": "5871NjOkq88dANw1",
+        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

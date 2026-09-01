@@ -1,0 +1,4 @@
+# This repo exists for tamper detection on components that execute code on
+# this machine. Store every file byte-for-byte: no EOL normalisation, so a
+# checkout is identical to what was committed and hashes compare cleanly.
+* -text

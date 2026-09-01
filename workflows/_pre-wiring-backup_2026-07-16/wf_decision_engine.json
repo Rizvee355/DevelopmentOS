@@ -1,0 +1,114 @@
+{
+  "updatedAt": "2026-07-15T19:40:00.000Z",
+  "createdAt": "2026-07-15T19:40:00.000Z",
+  "id": "decision_engine_001",
+  "name": "DevOS - Decision Engine",
+  "description": "Level A/B/C classification for mission execution - Objective 3",
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// Decision Engine - Classifies mission output for automatic continuation\n// Level A: Automatic continuation (simple commands)\n// Level B: Call AI Reasoning, then continue\n// Level C: Pause and request Telegram approval\n\nconst missionOutput = $input.first().json;\nconst output = missionOutput.output || \"\";\nconst missionId = missionOutput.mission_id || \"M-UNKNOWN\";\n\n// Classification logic\nlet level = \"A\";\nlet reason = \"Simple command\";\nlet needsApproval = false;\nlet aiReasoningRequired = false;\n\n// Check for Level C indicators (requires approval)\nconst levelCIndicators = [\n  /delete/i, /remove/i, /drop/i,\n  /deploy.*production/i, /rm -rf/i,\n  /shutdown/i, /restart/i,\n  /grant.*admin/i, /sudo/i\n];\n\nfor (const pattern of levelCIndicators) {\n  if (pattern.test(output)) {\n    level = \"C\";\n    reason = \"Sensitive operation requires approval\";\n    needsApproval = true;\n    break;\n  }\n}\n\n// Check for Level B indicators (needs AI reasoning)\nif (level === \"A\") {\n  const levelBIndicators = [\n    /error/i, /failed/i, /exception/i,\n    /complex/i, /refactor/i, /architecture/i,\n    /optimize/i, /improve/i\n  ];\n  \n  for (const pattern of levelBIndicators) {\n    if (pattern.test(output)) {\n      level = \"B\";\n      reason = \"Output requires AI analysis\";\n      aiReasoningRequired = true;\n      break;\n    }\n  }\n}\n\nreturn [{ json: {\n  mission_id: missionId,\n  decision_level: level,\n  reason: reason,\n  needs_approval: needsApproval,\n  ai_reasoning_required: aiReasoningRequired,\n  original_output: output\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "id": "classify_output",
+      "name": "Classify Output"
+    },
+    {
+      "parameters": {
+        "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"A\") {\n  return [{\n    json: {\n      action: \"continue\",\n      message: \"Automatic continuation approved\"\n    }\n  }];\n} else {\n  return []; // Stop for Level B and C"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 100],
+      "id": "level_a",
+      "name": "Level A - Auto Continue"
+    },
+    {
+      "parameters": {
+        "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"B\") {\n  return [{\n    json: {\n      action: \"ai_reasoning\",\n      message: \"Calling AI Reasoning Service\",\n      mission_id: decision.mission_id\n    }\n  }];\n} else {\n  return [];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "id": "level_b",
+      "name": "Level B - AI Reasoning"
+    },
+    {
+      "parameters": {
+        "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"C\") {\n  return [{\n    json: {\n      action: \"pause\",\n      message: \"Approval required\",\n      mission_id: decision.mission_id,\n      reason: decision.reason,\n      chat_id: 1980231019\n    }\n  }];\n} else {\n  return [];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 500],
+      "id": "level_c",
+      "name": "Level C - Pause"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [440, 500],
+      "id": "request_approval",
+      "name": "Request Approval",
+      "credentials": {
+        "telegramApi": {
+          "id": "z3sPuhr2cXvsENuN",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// AI Reasoning Service placeholder - integrates with OpenRouter\n// This node would call the OpenRouter AI service to analyze complex outputs\n\nconst decision = $input.first().json;\nconst analysis = \"AI analysis complete. Continuing execution.\";\n\nreturn [{\n  json: {\n    action: \"continue\",\n    analysis: analysis,\n    mission_id: decision.mission_id\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300],
+      "id": "ai_reasoning",
+      "name": "AI Reasoning Service"
+    }
+  ],
+  "connections": {
+    "Classify Output": {
+      "main": [
+        [
+          { "node": "Level A - Auto Continue", "type": "main", "index": 0 },
+          { "node": "Level B - AI Reasoning", "type": "main", "index": 0 },
+          { "node": "Level C - Pause", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Level A - Auto Continue": {
+      "main": [
+        []
+      ]
+    },
+    "Level B - AI Reasoning": {
+      "main": [
+        [
+          { "node": "AI Reasoning Service", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Level C - Pause": {
+      "main": [
+        [
+          { "node": "Request Approval", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": []
+}
