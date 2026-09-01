@@ -19,7 +19,8 @@ what's wired up instead.
 
 - Bearer token required on every request — value lives only in
   `host-agent/config.json` (`token` field), never duplicated elsewhere.
-  Treat that file as a secret; don't commit/share it.
+  That file is gitignored and must stay that way; see "Host Agent
+  token" below. The agent refuses to start without a usable token.
 - Only 4 whitelisted execution types (no arbitrary shell string ever runs
   as-is): `powershell`, `node`, `git`, `claude_code`.
 - `spawn(..., { shell: false })` — no shell metacharacter injection.
@@ -30,6 +31,39 @@ what's wired up instead.
   Desktop's `host.docker.internal`, not exposed to the LAN).
 - Every request logged to `host-agent/agent.log`.
 - Runs killed after `timeoutMs` (default 120s).
+
+## Host Agent token
+
+`host-agent/config.json` holds the bearer token and is **gitignored** — it is
+never committed. A clone gets `host-agent/config.example.json` instead, with the
+token replaced by the placeholder `REPLACE_ME__64_HEX_CHARS__SEE_README`.
+
+To bring an agent up from a fresh clone:
+
+1. Copy the example into place:
+
+   ```
+   cp execution/host-agent/config.example.json execution/host-agent/config.json
+   ```
+
+2. Generate a 64-character hex token:
+
+   ```
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+
+3. Put that value in the `token` field of `config.json`.
+
+4. Update the n8n `Host Agent Token` credential to match. Its Header Value is
+   `Bearer <token>` — note the `Bearer ` prefix: the credential value carries
+   it, the config file value does not. Rotating means changing both places.
+
+The agent throws at startup, before binding the port, if `token` is missing,
+empty, whitespace-only, or still the placeholder. This is deliberate. Every
+endpoint here executes commands on this machine, and until 2026-09-01 an agent
+started without a usable token would have accepted the literal header
+`Authorization: Bearer undefined` as valid — a guessable credential for
+arbitrary code execution rather than a disabled one.
 
 ## One-time setup (manual, in this order)
 

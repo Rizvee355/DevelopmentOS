@@ -76,6 +76,24 @@ const CONFIG = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), '
 const PORT = CONFIG.port;
 const BIND_HOST = CONFIG.bindHost || '127.0.0.1';
 const TOKEN = CONFIG.token;
+
+// Startup token guard (2026-09-01). A missing config.json already fails
+// closed: the readFileSync above throws before anything binds. A config.json
+// that parses but carries no usable `token` did NOT - TOKEN became undefined
+// and every route check below degraded to the literal string
+// `Bearer undefined`, a guessable credential for arbitrary code execution
+// rather than a disabled one. Copying config.example.json without editing it
+// lands in exactly that state. Closed here, before the listen.
+const PLACEHOLDER_TOKEN = 'REPLACE_ME__64_HEX_CHARS__SEE_README';
+if (typeof TOKEN !== 'string' || TOKEN.trim() === '' || TOKEN === PLACEHOLDER_TOKEN) {
+  throw new Error(
+    'Host Agent refusing to start: config.json has no usable `token`.\n' +
+    'Every endpoint on this agent executes commands on this machine, so it will\n' +
+    'not bind without a real bearer token.\n' +
+    'Generate one and set the `token` field in config.json - see the\n' +
+    '"Host Agent token" section of execution/README.md.\n'
+  );
+}
 const ALLOWED_ROOT = path.resolve(CONFIG.allowedRoot);
 const TIMEOUT_MS = CONFIG.timeoutMs || 120000;
 
