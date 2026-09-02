@@ -27,14 +27,13 @@ const REPORTS_ID = 'auto_reports_001';
 const EXEC_PROFILES_TABLE = 'ZmRZgKOcHJ7iMyeI';
 const MISSIONS_TABLE = '2EOhTup2Imyr7hp3';
 
-// Started as exactly 6 (the operator's original approved dataset); grew to 8
-// on 2026-07-22 when OpenCode Zen was added as a second backend for the same
-// two opencode models (redundancy, not new model choices). The system itself
-// has no hardcoded limit - this list exists only so the validation suite
-// knows what "should" be there right now, same spirit as a lockfile.
-const CANONICAL_TIERS = ['claude-pro', 'codemef-opus48', 'opencode-nemotron3-ultra',
-  'opencode-zen-nemotron3-ultra', 'opencode-deepseek-v4-flash', 'opencode-zen-deepseek-v4-flash',
-  'openrouter', 'free-provider'];
+// Started as exactly 6 (the operator's original approved dataset); grew to 8 on
+// 2026-07-22, then cut to 3 on 2026-09-02 (D-06) when OmniRoute, OpenCode and
+// CodeMeF were retired. What remains is the stated policy: Claude Code primary,
+// Codex fallback, local Ollama last. The system itself has no hardcoded limit -
+// this list exists only so the validation suite knows what "should" be there
+// right now, same spirit as a lockfile.
+const CANONICAL_TIERS = ['claude-pro', 'openrouter', 'free-provider'];
 
 let results = [];
 function pass(name, detail) { results.push({ name, ok: true, detail }); }
@@ -105,12 +104,15 @@ async function main() {
     else fail('Host Agent reachable', JSON.stringify(health.json));
   } catch (e) { fail('Host Agent reachable', e.message); }
 
+  // Inverted on 2026-09-02 (D-06). This used to assert the opencode runner was
+  // PRESENT. The runner is retired, so its continued absence is now the thing
+  // worth checking - a reappearance would mean agent.js had been reverted.
   try {
     const runners = await agentGet('/runners');
     const hasOpencode = runners.json && runners.json.runners && 'opencode' in runners.json.runners;
-    if (hasOpencode) pass('opencode runner registered in agent.js', runners.json.runners.opencode.available ? 'available' : 'probe failed (transient?)');
-    else fail('opencode runner registered in agent.js', 'not present in /runners response');
-  } catch (e) { fail('opencode runner registered in agent.js', e.message); }
+    if (hasOpencode) fail('opencode runner absent from agent.js (retired D-06)', 'still present in /runners response');
+    else pass('opencode runner absent from agent.js (retired D-06)', 'not present, as expected');
+  } catch (e) { fail('opencode runner absent from agent.js (retired D-06)', e.message); }
 
   try {
     const profiles = await agentGet('/profiles');

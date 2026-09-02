@@ -433,8 +433,9 @@ worse than no fallback — it fails silently at the exact moment it is depended 
 Also in `config.toml`: `[windows] sandbox = 'elevated'` and `trust_level = 'trusted'` for
 `c:\users\hp` — both unreviewed, both interact badly with the credential exposure above.
 
-### Host Agent runners (`GET /runners` → 7/7 as of v0.3)
-`powershell`, `node`, `git`, `claude_code`, `cline`, `codex`, `opencode`
+### Host Agent runners (`GET /runners` → 6/6 as of D-06, 2026-09-02)
+`powershell`, `node`, `git`, `claude_code`, `cline`, `codex`
+(`opencode` removed 2026-09-02 with the OpenCode retirement.)
 Endpoints: `GET /health`, `GET /runners`, `GET /stats`, `GET /profiles`, `POST /execute`,
 **`GET /missions/active`, `POST /cancel`** (both new 2026-07-23) — all Bearer-token auth.
 

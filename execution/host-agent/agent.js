@@ -8,7 +8,7 @@
 //
 // Security model:
 //   - Requires a bearer token (config.json) on every request.
-//   - Only whitelisted execution types (powershell/node/git/claude_code/cline/codex/opencode) —
+//   - Only whitelisted execution types (powershell/node/git/claude_code/cline/codex) —
 //     no arbitrary shell string is ever accepted as-is outside those types.
 //   - `cwd` is restricted to stay inside `allowedRoot` (path-traversal safe).
 //   - Every request/result is logged to agent.log.
@@ -540,23 +540,6 @@ const RUNNERS = {
     args.push(a._resumeSession ? String(a.prompt || '') : withBridge(a.prompt));
     return [CONFIG.codexCli || 'codex', args];
   },
-  // OpenCode (execution profile system, v0.3). `opencode run` is its non-interactive
-  // mode, mirroring `claude -p` / `codex exec`. `--auto` is OpenCode's own
-  // equivalent of claude_code's `--dangerously-skip-permissions` / cline's
-  // `--auto-approve true` (per decision D-011's already-established autonomy
-  // pattern for AI runners reached through the queue). NOT wired into the
-  // Operator Bridge — deliberately out of scope this pass, so it never sets
-  // `_sessionId`/`_resumeSession` and `bridged` below stays claude_code/codex-only.
-  // Provider/model selection is via a Launch Profile's `OPENCODE_CONFIG` env
-  // var (a devos-managed per-profile config file, mirroring codex's own
-  // `--profile` mechanism) plus `-m <provider/model>` — never opencode's
-  // interactive `/connect` credential store.
-  opencode: (a) => {
-    const args = ['run'];
-    if (a._model) args.push('-m', String(a._model));
-    args.push('--auto', String(a.prompt || ''));
-    return [CONFIG.opencodeCli || 'opencode', args];
-  },
 };
 
 // Availability probes for /runners. Fixed commands with no user input, so
@@ -568,7 +551,6 @@ const PROBES = {
   claude_code: () => [CONFIG.claudeCli, ['--version']],
   cline: () => [process.execPath, [CONFIG.clineEntry, '--version']],
   codex: () => [CONFIG.codexCli, ['--version']],
-  opencode: () => [CONFIG.opencodeCli, ['--version']],
 };
 
 // Per-runner probe timeout. Native tools (powershell/node/git) answer --version
@@ -582,7 +564,6 @@ const PROBE_TIMEOUT_BY_TYPE = {
   claude_code: 30000,
   cline: 30000,
   codex: 30000,
-  opencode: 30000,
 };
 function probeTimeoutFor(name) {
   return PROBE_TIMEOUT_BY_TYPE[name] || PROBE_TIMEOUT_DEFAULT;
@@ -907,11 +888,6 @@ const server = http.createServer((req, res) => {
         _codexProfile: resolved.codexProfile,
         _sessionId: effectiveType === 'claude_code' ? sessionId : '',
         _resumeSession: resumeSession,
-        // Threads a resolved profile's pinned model into the opencode runner
-        // (`-m provider/model`), the same way _codexProfile threads codex's
-        // provider selection. Empty for every other runner and for unprofiled
-        // calls — additive, no behaviour change outside opencode.
-        _model: (resolved.profile && resolved.profile.model && resolved.profile.model.id) || '',
       });
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json' });

@@ -17,7 +17,7 @@ Runner  ->  Launch Profile  ->  Provider  ->  Authentication
 |---|---|---|
 | **Runner** | The executable process that does work (`claude_code`, `codex`, `cline`, `powershell`, `node`, `git`) | `RUNNERS` in `agent.js`; catalogued in `runner_registry` |
 | **Launch Profile** | A named, complete recipe for starting one runner against one backend | `execution/host-agent/launch-profiles.json` |
-| **Provider** | Who serves the model (Anthropic, CodeMeF, OpenRouter, NVIDIA, Ollama) | profile `provider` + `provider_registry` |
+| **Provider** | Who serves the model (Anthropic, OpenRouter, NVIDIA, Ollama) | profile `provider` + `provider_registry` |
 | **Authentication** | How the provider is authorised — subscription, API key, or none | profile `authentication` (stores the **variable name**, never the secret) |
 | **Model** | The model id, where the runner allows one to be chosen | profile `model` |
 | **Environment** | Env vars the runner needs at spawn time | profile `env`, `${VAR}` expanded at launch |
@@ -179,8 +179,6 @@ existing callers are unaffected.
 | Profile | Runner | Provider | Status | Priority |
 |---|---|---|---|---|
 | `claude-pro` | claude_code | Anthropic (subscription) | **verified** | 1 |
-| `claude-api-codemef` | claude_code | CodeMeF | placeholder | 2 |
-| `codex-codemef` | codex | CodeMeF | placeholder | 3 |
 | `codex-openrouter` | codex | OpenRouter | placeholder | 4 |
 | `codex-nvidia` | codex | NVIDIA NIM | placeholder | 5 |
 | `codex-ollama` | codex | Ollama (local) | **verified** | 9 (last — operator preference) |

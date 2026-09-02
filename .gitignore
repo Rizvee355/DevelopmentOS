@@ -17,6 +17,7 @@ _secret.txt
 # Commit config.example.json instead; see the note at the bottom of this file.
 execution/host-agent/config.json
 execution/host-agent/config.json.bak-*
+launch-profiles.json.bak-*
 
 # n8n DB exports: plaintext Telegram + Host Agent credentials in
 # credentials.json (4 identical copies), AES blobs in the .jsonl files.

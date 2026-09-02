@@ -7,8 +7,7 @@
   "timeoutMsByType": {
     "codex": 900000,
     "claude_code": 900000,
-    "cline": 900000,
-    "opencode": 900000
+    "cline": 900000
   },
   "timeoutPolicy": {
     "defaultMinutes": 15,
@@ -23,6 +22,5 @@
   },
   "claudeCli": "D:\\NodeJS\\npm-global\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
   "clineEntry": "D:\\NodeJS\\npm-global\\node_modules\\cline\\bin\\cline",
-  "codexCli": "C:\\Users\\HP\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
-  "opencodeCli": "D:\\NodeJS\\npm-global\\node_modules\\opencode-ai\\bin\\opencode.exe"
+  "codexCli": "C:\\Users\\HP\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe"
 }

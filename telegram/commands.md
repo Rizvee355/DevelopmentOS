@@ -22,7 +22,7 @@ two different Data Tables, with **no merging or cascading between them**:
   whichever feature reads it (not consumed by mission execution routing).
 - **`execution_profiles`** (id `ZmRZgKOcHJ7iMyeI`) — launch-profile-level. One
   row per runnable runner+model+auth combination (`claude-pro`,
-  `codex-openrouter`, `opencode-nemotron3-ultra`, ...). Columns: see
+  `codex-openrouter`, `free-provider`, ...). Columns: see
   Technical Specifications below. Driven by the **`/profile`** command.
   **This is the table "DevOS - Queue Processor" actually reads** for its
   fully dynamic, health/cooldown/time-window-aware mission routing (its
@@ -86,7 +86,7 @@ Every command is a single line; everything after the subcommand word is
 multi-turn interactive wizard.
 
 **Profile identity:** rows are identified by their `provider` column value
-(e.g. `CodeMeF`, `OpenRouter`) — `execution_profiles` has **no distinct
+(e.g. `OpenRouter`, `Ollama (local)`) — `execution_profiles` has **no distinct
 unique `name` column**. If a target matches more than one row,
 `enable`/`disable`/`remove`/`priority`/`edit` all refuse to guess and reply
 with an "ambiguous provider" error stating how many rows matched.
@@ -117,7 +117,7 @@ rejected with a clear error, not silently defaulted. **No `base_url` or
 those fields even if passed.
 
 ```
-/profile add provider=CodeMeF runner=codex model=gpt-4-turbo priority=25 enabled=true
+/profile add provider=OpenRouter runner=codex model=gpt-4-turbo priority=25 enabled=true
 ```
 
 ### `/profile edit` — Edit Existing Profile
@@ -127,15 +127,15 @@ those fields even if passed.
 schema doesn't support them.
 
 ```
-/profile edit CodeMeF priority=30 enabled=true
+/profile edit OpenRouter priority=30 enabled=true
 ```
 
 ### `/profile enable` / `/profile disable`
 Sets `enabled=true`/`false` on the matching row.
 
 ```
-/profile enable CodeMeF
-/profile disable CodeMeF
+/profile enable OpenRouter
+/profile disable OpenRouter
 ```
 
 ### `/profile remove` — Remove Profile
@@ -144,7 +144,7 @@ Sets `enabled=true`/`false` on the matching row.
 enum column exists; `health` doubles as the deletion marker).
 
 ```
-/profile remove CodeMeF
+/profile remove OpenRouter
 ```
 
 ### `/profile priority` — Update Priority
@@ -152,7 +152,7 @@ Updates the `priority` column. **Uniqueness is NOT enforced** — a known,
 flagged gap; multiple profiles can share a priority number.
 
 ```
-/profile priority CodeMeF 15
+/profile priority OpenRouter 15
 ```
 
 ### `/profile test` — Test Profile Connection
@@ -162,7 +162,7 @@ explaining this is a placeholder pending that endpoint, rather than faking a
 result.
 
 ```
-/profile test CodeMeF
+/profile test OpenRouter
 ```
 
 ---
@@ -198,7 +198,7 @@ existing `provider_registry` row with `status === 'enabled'`.
 
 ## Runner Types (the `runner=` field on `/profile add`/`edit`)
 Values of the `execution_profiles.runner` column — distinct from `provider`
-(an arbitrary label like `CodeMeF` or `OpenRouter`):
+(an arbitrary label like `OpenRouter` or `Ollama (local)`):
 - **claude_code**: Direct Anthropic/Claude API access
 - **codex**: OpenAI/Compatible API access
 - **opencode**: OpenCode platform integration
