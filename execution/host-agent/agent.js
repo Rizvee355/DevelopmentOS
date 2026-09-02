@@ -315,6 +315,43 @@ function loadProfiles() {
 }
 let PROFILE_REGISTRY = loadProfiles();
 
+// ---------------------------------------------------------------------------
+// CLAUDE CODE ENVIRONMENT SANITISER (D-06 Phase A)
+//
+// claude.exe reads BOTH the process environment and ~/.claude/settings.json.
+// Measured precedence (this machine, CLI 2.1.238): the PROCESS ENVIRONMENT WINS.
+// That asymmetry is the whole design here:
+//
+//   OVERRIDE works  - an env value beats the settings.json value.
+//   STRIP is weak   - an absent env var lets settings.json refill it.
+//
+// So anything that must be a specific value is OVERRIDDEN, and only the auth
+// variables - for which we hold no valid value, and which must be ABSENT for the
+// CLI to fall through to the Claude Pro OAuth session - are deleted.
+//
+// Why this exists at all: a retired local gateway (OmniRoute, port 20128) left
+// ANTHROPIC_MODEL and the four ANTHROPIC_DEFAULT_*_MODEL variables pointing at
+// "Ultimate_Fallback", a routing profile that no longer resolves, plus a
+// gateway-local ANTHROPIC_AUTH_TOKEN that api.anthropic.com rejects. Every
+// claude_code mission failed on one or the other. settings.json has since been
+// cleaned, but a long-running Host Agent still carries whatever it inherited at
+// launch, so the fix has to live here to be deterministic across restarts.
+//
+// Scoped to the claude_code runner ONLY. No other runner's environment changes.
+const CLAUDE_CODE_ENV_OVERRIDE = {
+  ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
+  ANTHROPIC_MODEL: 'claude-sonnet-5',
+  ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-fable-5-1',
+  ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5',
+  ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5',
+  ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5-20251001',
+};
+
+// Deleted, not overridden: we hold no valid value, and the Pro subscription's
+// OAuth session is only consulted when neither of these is present.
+const CLAUDE_CODE_ENV_DELETE = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'];
+// ---------------------------------------------------------------------------
+
 // Expand ${VAR} from the real environment. A profile stores the NAME of a
 // secret, never its value — nothing here writes a credential to disk or logs.
 function expandEnvTemplate(v) {
@@ -446,6 +483,17 @@ const RUNNERS = {
       args.push(withBridge(a.prompt));
       if (a._sessionId) args.push('--session-id', String(a._sessionId));
     }
+    // Neutralise ~/.claude/settings.json's `apiKeyHelper` for THIS invocation
+    // only. That helper prints a 61-char non-Anthropic literal, and Claude Code
+    // treats any helper output as an auth source that OUTRANKS the claude.ai
+    // login - producing "Invalid API key" on every mission even with a valid Pro
+    // session. An empty helper makes the CLI fall through to the OAuth session.
+    //
+    // Done as a CLI flag rather than an env var because no environment variable
+    // disables the helper, and rather than editing settings.json because that
+    // file governs the operator's own interactive sessions too. Scope the fix to
+    // the thing that needs it.
+    args.push('--settings', JSON.stringify({ apiKeyHelper: '' }));
     args.push('--dangerously-skip-permissions');
     return [CONFIG.claudeCli || 'claude', args];
   },
@@ -874,9 +922,20 @@ const server = http.createServer((req, res) => {
     // Profile environment overlays the agent's own environment. Empty for every
     // profile that needs no env (and for unprofiled calls), so the spawn
     // environment is byte-identical to before in the backward-compatible path.
-    const spawnEnv = Object.keys(resolved.env).length
-      ? { ...process.env, ...resolved.env }
-      : process.env;
+    //
+    // claude_code additionally gets the environment sanitiser above, applied
+    // BEFORE the profile overlay so a profile keeps the last word.
+    let spawnEnv;
+    if (effectiveType === 'claude_code') {
+      spawnEnv = { ...process.env, ...CLAUDE_CODE_ENV_OVERRIDE, ...resolved.env };
+      for (const k of CLAUDE_CODE_ENV_DELETE) {
+        if (!(k in resolved.env)) delete spawnEnv[k];
+      }
+    } else {
+      spawnEnv = Object.keys(resolved.env).length
+        ? { ...process.env, ...resolved.env }
+        : process.env;
+    }
 
     let child;
     try {
