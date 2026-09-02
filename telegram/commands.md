@@ -110,7 +110,7 @@ Lists every `execution_profiles` row sorted by `priority` ascending, showing
 
 ### `/profile add` — Add New Profile
 Single line, `key=value` pairs after `add`. Validates that `provider=` and a
-`runner=` from the allowed enum (`claude_code, codex, opencode, powershell,
+`runner=` from the allowed enum (`claude_code, codex, powershell,
 git, node`) are both present before inserting — missing/invalid values are
 rejected with a clear error, not silently defaulted. **No `base_url` or
 `api_key` column exists** (see Technical Specifications); nothing receives
@@ -192,7 +192,7 @@ existing `provider_registry` row with `status === 'enabled'`.
 2. `provider` is not declared unique at the schema level — duplicates are
    allowed to exist as separate rows; targeting commands refuse to guess
    when more than one matches, rather than enforcing uniqueness up front.
-3. `runner` must be one of `claude_code, codex, opencode, powershell, git,
+3. `runner` must be one of `claude_code, codex, powershell, git,
    node`; invalid values are rejected.
 4. Priority uniqueness is NOT enforced.
 
@@ -201,7 +201,6 @@ Values of the `execution_profiles.runner` column — distinct from `provider`
 (an arbitrary label like `OpenRouter` or `Ollama (local)`):
 - **claude_code**: Direct Anthropic/Claude API access
 - **codex**: OpenAI/Compatible API access
-- **opencode**: OpenCode platform integration
 - **powershell**: Local PowerShell execution
 - **git**: Git operations
 - **node**: Node.js execution

@@ -92,7 +92,7 @@ All endpoints require `Authorization: Bearer <N8N_API_KEY>` header
 Before a profile becomes active:
 1. All required fields must be present:
    - provider name (string)
-   - runner (valid enum: claude_code, codex, opencode, powershell, git)
+   - runner (valid enum: claude_code, codex, powershell, git)
    - provider authentication.env_key (if applicable)
 2. No duplicate provider names or database keys
 3. Runner must exist in runner registry
