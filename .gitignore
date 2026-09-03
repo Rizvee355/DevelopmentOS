@@ -76,6 +76,7 @@ desktop.ini
 # ─── D-06 working state (not history) ───────────────────────────
 _D06-STATUS.md
 _D06-REPORT.md
+_SHOOT-REPORT.md
 
 # ─── Note for a fresh clone ──────────────────────────────────────────────
 # config.json is absent after cloning. agent.js:75 reads it at module load
