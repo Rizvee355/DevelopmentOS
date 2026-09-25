@@ -217,9 +217,13 @@ longer than its own database ping timeout → it crashes → the WAL survives �
 n8n needs **~60–90 s after start** before Telegram works (workflow activation).
 `/healthz` returns 200 *long before* workflows are active — that is not "ready".
 
-**Auto-start:** scheduled tasks `DevOS-n8n` / `DevOS-ngrok` exist but are **Disabled**
-(user prefers manual). Re-enable: `Enable-ScheduledTask -TaskName DevOS-n8n,DevOS-ngrok`.
-The Host Agent has no task at all — only `start-devos.ps1` starts it.
+**Auto-start (changed 2026-09-26, operator-approved):** scheduled tasks `DevOS-n8n` / `DevOS-ngrok`
+are **Enabled** (logon trigger for LOVE\HP, existing configuration unchanged). At login they run
+`run-n8n-hidden.vbs` / `run-ngrok-hidden.vbs` -> `start-n8n.ps1` / `start-ngrok.ps1` (both refuse a second
+instance). The Host Agent still has no task of its own: once n8n is listening, `DevOS-HostAgent-Watchdog`
+(every 5 min) relaunches it, so the full stack is up ~5–10 min after login. Verified 2026-09-26 23:37–23:48Z
+via Start-ScheduledTask after a controlled stop; re-triggering all three tasks created no duplicates.
+Disable again (one name per call): `Disable-ScheduledTask -TaskName DevOS-n8n; Disable-ScheduledTask -TaskName DevOS-ngrok`.
 
 ---
 
