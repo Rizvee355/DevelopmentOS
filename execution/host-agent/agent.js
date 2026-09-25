@@ -267,10 +267,33 @@ function newExecId() {
   return Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex');
 }
 
-function openExecLog(missionId, execId) {
-  const file = path.join(EXEC_LOGS_DIR, `${missionId || 'unknown'}__${execId}.log`);
+// Filesystem-safe representation of a mission id, used ONLY for the exec-log
+// file name. The logical mission id (ACTIVE registry, agent.log, responses) is
+// never changed. Found live 2026-09-26: mission id "CA:CAJ-...:2" produced an
+// invalid Windows file name; createWriteStream reports that asynchronously as
+// an 'error' event the try/catch below cannot see, and with no listener the
+// whole agent process exited. A mission id containing "..\" could also have
+// escaped EXEC_LOGS_DIR. Replaces Windows-reserved and control characters,
+// strips trailing dots/spaces, avoids reserved device names, bounds length.
+const WINDOWS_RESERVED_NAMES = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
+function execLogName(missionId) {
+  let name = String(missionId == null ? '' : missionId)
+    .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_')
+    .replace(/[. ]+$/, '')
+    .slice(0, 120);
+  if (!name || /^[._]*$/.test(name)) name = 'unknown';
+  if (WINDOWS_RESERVED_NAMES.test(name.split('.')[0])) name = '_' + name;
+  return name;
+}
+
+function openExecLog(missionId, execId, dir = EXEC_LOGS_DIR) {
+  const file = path.join(dir, `${execLogName(missionId)}__${execLogName(execId)}.log`);
   try {
-    return { file, stream: fs.createWriteStream(file, { flags: 'a' }) };
+    const stream = fs.createWriteStream(file, { flags: 'a' });
+    // Open/write failures are asynchronous; without a listener they crash the
+    // process. Losing an exec log must never take down the agent.
+    stream.on('error', (e) => { log(`EXEC LOG WRITE FAILED mission=${missionId}: ${e.message}`); });
+    return { file, stream };
   } catch (e) {
     log(`EXEC LOG OPEN FAILED mission=${missionId}: ${e.message}`);
     return { file, stream: null };
@@ -1131,4 +1154,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { resolveTimeoutMs };
+module.exports = { resolveTimeoutMs, execLogName, openExecLog };
