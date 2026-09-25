@@ -1,5 +1,22 @@
 # DevelopmentOS — Build Log
 
+## 2026-09-26 — Host Agent: exec-log file-name hardening (commit d13f134)
+
+Found live while the Content Automation (CA) runner integration was dispatching to `/execute`:
+a mission id containing `:` (`CA:CAJ-OPS-MUHHGODD:2`) made the per-execution log path an
+invalid Windows file name. `fs.createWriteStream` reports that asynchronously as an `'error'`
+event that the surrounding try/catch cannot see; with no listener the whole agent process
+exited (watchdog relaunched it). A mission id containing `..\` could also have written
+outside `logs/`.
+- `execLogName()` maps the logical mission id to a filesystem-safe name (Windows-reserved and
+  control characters, trailing dots/spaces, device names, 120-char bound). The logical id in
+  `ACTIVE`, `agent.log` and responses is unchanged.
+- `openExecLog()` attaches an `'error'` listener: losing an exec log can never take the agent down.
+- `execution/host-agent/test_exec_log_name.js`: 27 offline + 11 live (`--live`) checks, 38/38.
+- Verified: watchdog relaunch after stopping only the agent (relaunched 22:35:24Z, listening
+  22:35:56Z). Note: the watchdog logs a false "Relaunch FAILED" because it re-checks `/health`
+  after 5 s while the agent needs ~30 s to bind (pre-existing; not changed).
+
 ## 2026-07-25 — v0.4: Automatic Fallback, Approval/Scheduler Fixes, Operational Audit, Stabilization Pass
 
 Three consecutive missions in one session, each building on the previous one's findings.
