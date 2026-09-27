@@ -34,6 +34,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto'); // Operator Bridge: mints claude session ids
+const supervisor = require('./worker-supervisor'); // PID+creation-time ownership, persistence, graceful stop (2026-09-27)
 
 // Best-effort CPU sample (os.loadavg() is always [0,0,0] on Windows). Only
 // called from /health, never on the hot path. ~120ms window.
@@ -73,7 +74,8 @@ function killTree(child) {
 }
 
 const CONFIG = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
-const PORT = CONFIG.port;
+// HOST_AGENT_PORT / HOST_AGENT_STATE_DIR exist only so tests can run an isolated second agent.
+const PORT = Number(process.env.HOST_AGENT_PORT) || CONFIG.port;
 const BIND_HOST = CONFIG.bindHost || '127.0.0.1';
 const TOKEN = CONFIG.token;
 
@@ -95,6 +97,22 @@ if (typeof TOKEN !== 'string' || TOKEN.trim() === '' || TOKEN === PLACEHOLDER_TO
   );
 }
 const ALLOWED_ROOT = path.resolve(CONFIG.allowedRoot);
+
+// ---------------------------------------------------------------------------
+// WORKER LIFECYCLE (2026-09-27)
+// LOCAL_HEAVY: this laptop (8 GB) can run ONE heavy secondary worker at a time next to the coordinator.
+// Heavy = an AI/agent CLI runner type, or any request that sets heavy:true (e.g. FFmpeg finalize, a
+// browser worker). A second heavy request is refused with 409 LOCAL_HEAVY_BUSY (the caller re-queues it
+// without penalty); a request for a mission id that is already running is refused with 409
+// MISSION_ALREADY_ACTIVE (never a second copy of the same mission).
+const HEAVY_TYPES = Array.isArray(CONFIG.heavyTypes) ? CONFIG.heavyTypes : ['claude_code', 'codex', 'cline', 'agy'];
+const MAX_HEAVY = Number(CONFIG.maxHeavyConcurrent) || 1;
+const STOP_GRACE_MS = Number(CONFIG.stopGraceMs) || 8000;
+// RAM guard (2026-09-27, after a live hang with a 1.3 GB browser worker on 8 GB): a heavy worker only starts when
+// at least max(config minFreeMbForHeavy, request min_free_mb) of physical RAM is free. Refusal is retryable.
+const MIN_FREE_MB_HEAVY = process.env.HOST_AGENT_MIN_FREE_MB !== undefined ? Number(process.env.HOST_AGENT_MIN_FREE_MB) : (Number(CONFIG.minFreeMbForHeavy) || 800);
+const STATE_DIR = process.env.HOST_AGENT_STATE_DIR || path.join(__dirname, 'state');
+supervisor.init({ stateDir: STATE_DIR, log: (m) => log(m) });
 const TIMEOUT_MS = CONFIG.timeoutMs || 120000;
 
 // Per-runner-type timeouts (legacy). Kept ONLY as a fallback below for a
@@ -563,6 +581,18 @@ const RUNNERS = {
     args.push(a._resumeSession ? String(a.prompt || '') : withBridge(a.prompt));
     return [CONFIG.codexCli || 'codex', args];
   },
+  // Antigravity CLI (2026-09-27). Headless print mode; the prompt must be attached to the flag (-p=<prompt>).
+  // Result is one JSON object {conversation_id, status, response, usage...}; conversation_id is the resume
+  // handle (--conversation). --print-timeout is set below the agent timeout so agy returns partial JSON
+  // before this agent would have to kill it. `agy` is a real .exe, so shell:false works.
+  agy: (a) => {
+    const minutes = Math.max(1, Math.floor((Number(a._timeoutMs) || 900000) / 60000) - 2);
+    const args = [`-p=${String(a.prompt || '')}`, '--output-format', 'json', '--print-timeout', `${minutes}m`, '--dangerously-skip-permissions'];
+    if (a._resumeSession) args.push('--conversation', String(a._resumeSession));
+    if (a.agy_project) args.push('--project', String(a.agy_project));
+    if (a.agy_model) args.push('--model', String(a.agy_model));
+    return [CONFIG.agyCli || 'C:\\Users\\HP\\AppData\\Local\\agy\\bin\\agy.exe', args];
+  },
 };
 
 // Availability probes for /runners. Fixed commands with no user input, so
@@ -574,6 +604,7 @@ const PROBES = {
   claude_code: () => [CONFIG.claudeCli, ['--version']],
   cline: () => [process.execPath, [CONFIG.clineEntry, '--version']],
   codex: () => [CONFIG.codexCli, ['--version']],
+  agy: () => [CONFIG.agyCli || 'C:\\Users\\HP\\AppData\\Local\\agy\\bin\\agy.exe', ['changelog']],
 };
 
 // Per-runner probe timeout. Native tools (powershell/node/git) answer --version
@@ -587,6 +618,7 @@ const PROBE_TIMEOUT_BY_TYPE = {
   claude_code: 30000,
   cline: 30000,
   codex: 30000,
+  agy: 30000,
 };
 function probeTimeoutFor(name) {
   return PROBE_TIMEOUT_BY_TYPE[name] || PROBE_TIMEOUT_DEFAULT;
@@ -775,6 +807,10 @@ const server = http.createServer((req, res) => {
     handleCancel(req, res);
     return;
   }
+  if (req.method === 'GET' && req.url.startsWith('/missions/result')) {
+    handleMissionResult(req, res);
+    return;
+  }
 
   if (req.method !== 'POST' || req.url !== '/execute') {
     res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -888,10 +924,37 @@ const server = http.createServer((req, res) => {
       log(`OVERRIDE mission=${mission_id} type=${effectiveType}${resolved.name ? ' profile=' + resolved.name : ''} execution_mode=MANUAL_OVERRIDE`);
     }
 
+    // WORKER LIFECYCLE gates (2026-09-27): never a second copy of a running mission; one heavy worker at a time.
+    if (mission_id && ACTIVE.has(mission_id)) {
+      const cur = ACTIVE.get(mission_id);
+      log(`REJECTED duplicate mission=${mission_id} (already running pid=${cur.pid})`);
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'MISSION_ALREADY_ACTIVE', mission_id, pid: cur.pid, startedAt: new Date(cur.startedAt).toISOString() }));
+      return;
+    }
+    const heavy = HEAVY_TYPES.includes(effectiveType) || payload.heavy === true;
+    if (heavy) {
+      const holders = [...ACTIVE.entries()].filter(([, e]) => e.heavy);
+      if (holders.length >= MAX_HEAVY) {
+        log(`REJECTED LOCAL_HEAVY_BUSY mission=${mission_id} holder=${holders[0][0]}`);
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'LOCAL_HEAVY_BUSY', mission_id, holder: holders[0][0], holder_type: holders[0][1].type, retryable: true }));
+        return;
+      }
+      const needMb = Math.max(MIN_FREE_MB_HEAVY, Number(payload.min_free_mb) || 0);
+      const freeMb = Math.round(os.freemem() / 1048576);
+      if (freeMb < needMb) {
+        log(`REJECTED LOCAL_HEAVY_LOW_MEMORY mission=${mission_id} free=${freeMb}MB need=${needMb}MB`);
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'LOCAL_HEAVY_LOW_MEMORY', mission_id, free_mb: freeMb, need_mb: needMb, retryable: true }));
+        return;
+      }
+    }
+
     // Operator Bridge session plumbing. Only claude_code/codex participate;
     // every other runner is untouched and gets no session flags at all.
     const bridged = effectiveType === 'claude_code' || effectiveType === 'codex';
-    const resumeSession = bridged && payload.resume_session_id
+    const resumeSession = (bridged || effectiveType === 'agy') && payload.resume_session_id
       ? String(payload.resume_session_id) : '';
     // Mint the id ourselves on first run so the conversation is resumable even
     // for direct /execute calls that supply none. codex ignores this (it cannot
@@ -911,6 +974,7 @@ const server = http.createServer((req, res) => {
         _codexProfile: resolved.codexProfile,
         _sessionId: effectiveType === 'claude_code' ? sessionId : '',
         _resumeSession: resumeSession,
+        _timeoutMs: runTimeout,
       });
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -966,8 +1030,9 @@ const server = http.createServer((req, res) => {
     const killTimer = setTimeout(() => {
       if (settled) return;
       killed = true;
-      killTree(child);
-      stderr += `\n[agent] Killed: exceeded timeoutMs (${runTimeout}ms for type "${type}")`;
+      stderr += `\n[agent] Stopping: exceeded timeoutMs (${runTimeout}ms for type "${effectiveType}")`;
+      const rec = supervisor.get(trackKey);
+      supervisor.stopTree(child.pid, rec && rec.created, STOP_GRACE_MS, 'timeout').catch(() => killTree(child));
     }, runTimeout);
 
     // Execution logging + active-mission registry (Reliability Mission,
@@ -975,15 +1040,20 @@ const server = http.createServer((req, res) => {
     // cleaned up in the close/error handlers below — the same single
     // lifecycle the timeout/kill logic already uses.
     const execId = newExecId();
+    const trackKey = mission_id || ('anon-' + execId);
     const execLog = openExecLog(mission_id, execId);
     const activeEntry = {
       command: command || '', type: effectiveType, profile: resolved.name || '',
       provider: (resolved.profile && resolved.profile.provider) || effectiveType,
       model: (resolved.profile && resolved.profile.model && resolved.profile.model.id) || '',
       cwd: workDir, startedAt, timeoutMs: runTimeout, pid: child.pid, child,
-      lastLine: '', lastLineAt: startedAt, cancelRequested: false,
+      lastLine: '', lastLineAt: startedAt, cancelRequested: false, heavy, execId,
     };
-    if (mission_id) ACTIVE.set(mission_id, activeEntry);
+    ACTIVE.set(trackKey, activeEntry);
+    supervisor.register(trackKey, { pid: child.pid, execId, type: effectiveType, profile: resolved.name || '', heavy, cwd: workDir,
+      logFile: execLog.file, startedAt, timeoutMs: runTimeout }).catch((e) => log(`SUPERVISOR register failed: ${e.message}`));
+    // Descendant capture for heavy workers so grandchildren (browsers, sub-agents) can be reaped after exit.
+    const descTimer = heavy ? setInterval(() => { supervisor.refreshDescendants(trackKey).catch(() => {}); }, 20000) : null;
 
     child.stdout.on('data', (d) => {
       stdout += d;
@@ -1012,8 +1082,11 @@ const server = http.createServer((req, res) => {
       const codexSid = effectiveType === 'codex'
         ? (CODEX_SESSION_RE.exec(stdout) || CODEX_SESSION_RE.exec(stderr) || [])[1] || ''
         : '';
+      let agyJson = null;
+      if (effectiveType === 'agy') { try { agyJson = JSON.parse(stdout.trim().split(/\r?\n/).filter(Boolean).pop() || '{}'); } catch (e) { agyJson = null; } }
       const effSession = effectiveType === 'codex'
-        ? (codexSid || resumeSession || '') : sessionId;
+        ? (codexSid || resumeSession || '')
+        : effectiveType === 'agy' ? String((agyJson && agyJson.conversation_id) || resumeSession || '') : sessionId;
 
       // Reliability Mission cleanup: cancellation is set by POST /cancel
       // (distinct from `killed`, which the timeout timer above sets) — a
@@ -1022,7 +1095,12 @@ const server = http.createServer((req, res) => {
       // one execution, so both are torn down together, here, once.
       const cancelled = !!activeEntry.cancelRequested;
       const finishedAt = Date.now();
-      if (mission_id) ACTIVE.delete(mission_id);
+      ACTIVE.delete(trackKey);
+      if (descTimer) clearInterval(descTimer);
+      supervisor.reapLeftovers(trackKey).catch(() => []).then((left) => {
+        if (left && left.length) appendExecLog(execLog.stream, 'AGENT', `reaped leftover descendants ${left.join(',')}\n`);
+        supervisor.unregister(trackKey);
+      });
       appendExecLog(execLog.stream, 'AGENT', `exit=${code} ms=${ms} timedOut=${killed} cancelled=${cancelled}\n`);
       if (execLog.stream) { try { execLog.stream.end(); } catch (e) { /* ignore */ } }
 
@@ -1030,6 +1108,10 @@ const server = http.createServer((req, res) => {
       if (opReq) {
         log(`OPERATOR_INPUT_REQUIRED mission=${mission_id} session=${effSession || '(none)'} q=${opReq.question.slice(0, 160)}`);
       }
+      supervisor.saveResult(mission_id, { exitCode: code, durationMs: ms, timedOut: killed, cancelled, execId, logFile: execLog.file,
+        type: effectiveType, profile: activeEntry.profile, sessionId: effSession, waitingForOperator: !!opReq,
+        startedAt: new Date(startedAt).toISOString(), finishedAt: new Date(finishedAt).toISOString(),
+        stdoutTail: stdout.slice(-2000), stderrTail: stderr.slice(-1000), agy: agyJson ? { status: agyJson.status, response: String(agyJson.response || '').slice(0, 4000), usage: agyJson.usage } : undefined });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         exitCode: code,
@@ -1058,6 +1140,8 @@ const server = http.createServer((req, res) => {
         finishedAt: new Date(finishedAt).toISOString(),
         stdoutTail: stdout.slice(-2000),
         stderrTail: stderr.slice(-1000),
+        heavy,
+        agy: agyJson ? { status: agyJson.status, response: String(agyJson.response || '').slice(0, 8000), num_turns: agyJson.num_turns, usage: agyJson.usage } : undefined,
       }));
     });
 
@@ -1067,7 +1151,10 @@ const server = http.createServer((req, res) => {
       clearTimeout(killTimer);
       const ms = Date.now() - startedAt;
       recordRun(effectiveType, { ms, exitCode: null, killed: false, error: err.message, mission_id });
-      if (mission_id) ACTIVE.delete(mission_id);
+      ACTIVE.delete(trackKey);
+      if (descTimer) clearInterval(descTimer);
+      supervisor.unregister(trackKey);
+      supervisor.saveResult(mission_id, { exitCode: null, error: err.message, execId, type: effectiveType });
       if (execLog.stream) { try { execLog.stream.end(`[AGENT] error: ${err.message}\n`); } catch (e) { /* ignore */ } }
       log(`ERROR mission=${mission_id} type=${effectiveType}${resolved.name ? ' profile=' + resolved.name : ''} ms=${ms}: ${err.message}`);
       res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -1102,6 +1189,11 @@ function handleMissionsActive(req, res) {
       timeoutMs: e.timeoutMs,
       lastLine: e.lastLine,
       lastLineAgeMs: e.lastLineAt ? now - e.lastLineAt : null,
+      pid: e.pid,
+      heavy: !!e.heavy,
+      startedAt: new Date(e.startedAt).toISOString(),
+      execId: e.execId,
+      stopping: !!e.cancelRequested,
     });
   }
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1141,17 +1233,40 @@ function handleCancel(req, res) {
       return;
     }
     entry.cancelRequested = true;
-    log(`CANCEL REQUESTED mission=${missionId}`);
-    killTree(entry.child);
+    log(`CANCEL REQUESTED mission=${missionId} pid=${entry.pid}`);
+    const rec = supervisor.get(missionId);
+    supervisor.stopTree(entry.pid, rec && rec.created, STOP_GRACE_MS, 'cancel').catch(() => killTree(entry.child));
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, mission_id: missionId }));
+    res.end(JSON.stringify({ ok: true, mission_id: missionId, pid: entry.pid, stopping: true, graceMs: STOP_GRACE_MS }));
   });
+}
+
+// Last persisted result of a mission (2026-09-27). Lets a caller whose /execute HTTP call was lost (n8n
+// restart, timeout) learn the real outcome instead of guessing; orphaned missions report outcome_unknown.
+function handleMissionResult(req, res) {
+  const auth = req.headers['authorization'] || '';
+  if (auth !== `Bearer ${TOKEN}`) {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Unauthorized' }));
+    return;
+  }
+  const q = new URL(req.url, 'http://x').searchParams; const missionId = q.get('mission_id');
+  const active = missionId && ACTIVE.get(missionId);
+  const result = missionId ? supervisor.getResult(missionId) : null;
+  res.writeHead(result || active ? 200 : 404, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ mission_id: missionId, active: !!active, pid: active ? active.pid : null, result }));
 }
 
 if (require.main === module) {
-  server.listen(PORT, BIND_HOST, () => {
-    log(`Host agent listening on ${BIND_HOST}:${PORT}, allowed root: ${ALLOWED_ROOT}`);
+  // Reconcile workers orphaned by a previous agent incarnation BEFORE accepting new work, so a restarted
+  // agent never runs a second copy next to a still-running first one.
+  supervisor.reconcileOrphans().then((report) => {
+    if (report.length) log(`SUPERVISOR startup reconciled ${report.length} orphan record(s)`);
+  }).catch((e) => log(`SUPERVISOR orphan reconcile failed: ${e.message}`)).finally(() => {
+    server.listen(PORT, BIND_HOST, () => {
+      log(`Host agent listening on ${BIND_HOST}:${PORT}, allowed root: ${ALLOWED_ROOT}`);
+    });
   });
 }
 
-module.exports = { resolveTimeoutMs, execLogName, openExecLog };
+module.exports = { resolveTimeoutMs, execLogName, openExecLog, RUNNERS };

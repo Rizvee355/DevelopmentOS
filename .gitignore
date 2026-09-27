@@ -83,3 +83,9 @@ _SHOOT-REPORT.md
 # with no try/catch, so the Host Agent EXITS rather than starting without
 # authentication. This is fail-closed and intentional. Copy
 # config.example.json to config.json and supply a real token to run it.
+
+# ─── Host Agent runtime state (2026-09-27) ───────────────────────────────
+# Worker supervisor registry, orphan log and per-mission results. Runtime data, not control plane.
+execution/host-agent/state/
+# Pre-change backups of agent.js kept on disk as a recovery path, not versioned (git history is the record).
+execution/host-agent/agent.js.bak-*
