@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-09-27T11:16:29.520Z",
+  "updatedAt": "2026-09-27T16:31:40.261Z",
   "createdAt": "2026-07-15T05:52:14.963Z",
   "id": "4X4WuF59NTK2rtqd",
   "name": "DevelopmentOS v2 - Final",
@@ -1174,6 +1174,28 @@
                     "rightValue": "/postpone",
                     "operator": {
                       "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "ca-ops-route-v1",
+                    "leftValue": "={{ /^\\/ca(_|$)/i.test(String($('Mission Builder').item.json.command || '')) }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
                       "operation": "equals"
                     }
                   }
@@ -6258,6 +6280,58 @@
       "onError": "continueRegularOutput",
       "alwaysOutputData": true,
       "notes": "ABORT_CANCEL_V1"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "/* CA_OPS_ROUTE_V1 */ return [{ json: $('Mission Builder').item.json }];"
+      },
+      "id": "40ef1382-8338-42d7-89d8-b2046a11d550",
+      "name": "CA Ops Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1904,
+        2536
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "vdJwRrIGMKYllUPw",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "d70ee48d-8e76-4461-8ce3-360d945de3e2",
+      "name": "Run CA Ops",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        2124,
+        2536
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "/* CA_OPS_ROUTE_V1: always answer, even if CA-17 failed */\nconst m = $('Mission Builder').item.json; const r = $input.first()?.json || {};\nif (r.response) return [{ json: { ...m, ...r } }];\nreturn [{ json: { ...m, response: 'Content Automation ops is unavailable right now: ' + String(r.error?.message || r.error || 'no reply').slice(0, 200) } }];"
+      },
+      "id": "ce40b6e9-9cca-4ba7-aef3-2aa8f4ee1fac",
+      "name": "CA Ops Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2344,
+        2536
+      ]
     }
   ],
   "connections": {
@@ -6611,6 +6685,20 @@
         [
           {
             "node": "Parse Postpone Target",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CA Ops Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unknown Command",
             "type": "main",
             "index": 0
           }
@@ -8643,6 +8731,39 @@
           }
         ]
       ]
+    },
+    "CA Ops Input": {
+      "main": [
+        [
+          {
+            "node": "Run CA Ops",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run CA Ops": {
+      "main": [
+        [
+          {
+            "node": "CA Ops Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CA Ops Reply": {
+      "main": [
+        [
+          {
+            "node": "Compute Duration & Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -8663,9 +8784,9 @@
   "meta": null,
   "nodeGroups": [],
   "pinData": {},
-  "versionId": "1c3b3fee-f30e-4b45-9907-2ff57004c7e0",
-  "activeVersionId": "1c3b3fee-f30e-4b45-9907-2ff57004c7e0",
-  "versionCounter": 163,
+  "versionId": "faa777f1-ca30-4935-a924-3769c201f68b",
+  "activeVersionId": "faa777f1-ca30-4935-a924-3769c201f68b",
+  "versionCounter": 164,
   "triggerCount": 2,
   "sourceWorkflowId": null,
   "shared": [
@@ -8690,9 +8811,9 @@
   ],
   "tags": [],
   "activeVersion": {
-    "updatedAt": "2026-09-27T11:16:29.519Z",
-    "createdAt": "2026-09-27T11:16:29.519Z",
-    "versionId": "1c3b3fee-f30e-4b45-9907-2ff57004c7e0",
+    "updatedAt": "2026-09-27T16:31:40.265Z",
+    "createdAt": "2026-09-27T16:31:40.265Z",
+    "versionId": "faa777f1-ca30-4935-a924-3769c201f68b",
     "workflowId": "4X4WuF59NTK2rtqd",
     "nodes": [
       {
@@ -9862,6 +9983,28 @@
                       "rightValue": "/postpone",
                       "operator": {
                         "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "ca-ops-route-v1",
+                      "leftValue": "={{ /^\\/ca(_|$)/i.test(String($('Mission Builder').item.json.command || '')) }}",
+                      "rightValue": true,
+                      "operator": {
+                        "type": "boolean",
                         "operation": "equals"
                       }
                     }
@@ -14946,6 +15089,58 @@
         "onError": "continueRegularOutput",
         "alwaysOutputData": true,
         "notes": "ABORT_CANCEL_V1"
+      },
+      {
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "jsCode": "/* CA_OPS_ROUTE_V1 */ return [{ json: $('Mission Builder').item.json }];"
+        },
+        "id": "40ef1382-8338-42d7-89d8-b2046a11d550",
+        "name": "CA Ops Input",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1904,
+          2536
+        ]
+      },
+      {
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "value": "vdJwRrIGMKYllUPw",
+            "mode": "id"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "id": "d70ee48d-8e76-4461-8ce3-360d945de3e2",
+        "name": "Run CA Ops",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.1,
+        "position": [
+          2124,
+          2536
+        ],
+        "onError": "continueRegularOutput",
+        "alwaysOutputData": true
+      },
+      {
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "jsCode": "/* CA_OPS_ROUTE_V1: always answer, even if CA-17 failed */\nconst m = $('Mission Builder').item.json; const r = $input.first()?.json || {};\nif (r.response) return [{ json: { ...m, ...r } }];\nreturn [{ json: { ...m, response: 'Content Automation ops is unavailable right now: ' + String(r.error?.message || r.error || 'no reply').slice(0, 200) } }];"
+        },
+        "id": "ce40b6e9-9cca-4ba7-aef3-2aa8f4ee1fac",
+        "name": "CA Ops Reply",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2344,
+          2536
+        ]
       }
     ],
     "connections": {
@@ -15299,6 +15494,20 @@
           [
             {
               "node": "Parse Postpone Target",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "CA Ops Input",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Unknown Command",
               "type": "main",
               "index": 0
             }
@@ -17331,6 +17540,39 @@
             }
           ]
         ]
+      },
+      "CA Ops Input": {
+        "main": [
+          [
+            {
+              "node": "Run CA Ops",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Run CA Ops": {
+        "main": [
+          [
+            {
+              "node": "CA Ops Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "CA Ops Reply": {
+        "main": [
+          [
+            {
+              "node": "Compute Duration & Status",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "nodeGroups": [],
@@ -17340,18 +17582,18 @@
     "autosaved": false,
     "workflowPublishHistory": [
       {
-        "createdAt": "2026-09-27T11:16:31.691Z",
-        "id": 260,
+        "createdAt": "2026-09-27T16:31:42.553Z",
+        "id": 272,
         "workflowId": "4X4WuF59NTK2rtqd",
-        "versionId": "1c3b3fee-f30e-4b45-9907-2ff57004c7e0",
+        "versionId": "faa777f1-ca30-4935-a924-3769c201f68b",
         "event": "activated",
         "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
       },
       {
-        "createdAt": "2026-09-27T11:16:30.421Z",
-        "id": 259,
+        "createdAt": "2026-09-27T16:31:41.265Z",
+        "id": 271,
         "workflowId": "4X4WuF59NTK2rtqd",
-        "versionId": "1c3b3fee-f30e-4b45-9907-2ff57004c7e0",
+        "versionId": "faa777f1-ca30-4935-a924-3769c201f68b",
         "event": "deactivated",
         "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
       }

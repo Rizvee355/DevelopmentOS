@@ -13,6 +13,7 @@ Queue Processor (5tciQaZn57gBfGzT):
   WAITING_REQUEUE_V1 Waiting missions are re-queued (tried_profiles reset) once an execution profile is eligible.
 Main (4X4WuF59NTK2rtqd):
   ABORT_CANCEL_V1    /abort also calls Host Agent POST /cancel (graceful stop of that mission's owned process tree).
+  CA_OPS_ROUTE_V1    /ca* commands -> CA-17-Telegram-Ops (sub-workflow); Switch fallback wired to Unknown Command.
 
 usage: python migrations/2026-09-27-worker-lifecycle.py [--dry-run]
 Backs up live JSON to D:\\n8n-native\\backups\\devos-patch-<ts>\\ and refreshes workflows/wf_*.json after a PUT.
@@ -30,6 +31,7 @@ from n8n_api import call  # noqa: E402
 REPO = Path(__file__).resolve().parents[1]
 QP, MAIN = "5tciQaZn57gBfGzT", "4X4WuF59NTK2rtqd"
 HOST_AGENT_CRED = {"id": "4rKTLCnetXR2Pgbk", "name": "Host Agent Token"}
+CA_OPS_WF = "vdJwRrIGMKYllUPw"  # CA-17-Telegram-Ops (Content Automation repo)
 DRY = "--dry-run" in sys.argv
 
 
@@ -214,6 +216,35 @@ def patch_main(wf):
         wf["connections"]["Apply Abort"] = {"main": [[{"node": "Cancel Worker Process", "type": "main", "index": 0}]]}
         wf["connections"]["Cancel Worker Process"] = {"main": [[{"node": "Abort Reply", "type": "main", "index": 0}]]}
         changed.append("ABORT_CANCEL_V1:node")
+    # --- CA_OPS_ROUTE_V1: /ca* commands -> CA-17-Telegram-Ops; unknown commands finally get a reply -----------
+    sw = node(wf, "Switch")
+    rules = sw["parameters"]["rules"]["values"]
+    if not any("ca-ops-route-v1" in json.dumps(r) for r in rules):
+        n_rules = len(rules)
+        outs = wf["connections"]["Switch"]["main"]
+        assert len(outs) == n_rules, ("Switch outputs != rules", len(outs), n_rules)
+        rules.append({"conditions": {"options": {"caseSensitive": True, "leftValue": "", "typeValidation": "strict", "version": 3},
+                                     "conditions": [{"id": "ca-ops-route-v1", "leftValue": "={{ /^\\/ca(_|$)/i.test(String($('Mission Builder').item.json.command || '')) }}",
+                                                     "rightValue": True, "operator": {"type": "boolean", "operation": "equals"}}],
+                                     "combinator": "and"}})
+        x, y = sw["position"]
+        wf["nodes"].append({"parameters": {"mode": "runOnceForAllItems", "jsCode": "/* CA_OPS_ROUTE_V1 */ return [{ json: $('Mission Builder').item.json }];"},
+                            "id": str(uuid.uuid4()), "name": "CA Ops Input", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [x + 320, y + 2600]})
+        wf["nodes"].append({"parameters": {"source": "database", "workflowId": {"__rl": True, "value": CA_OPS_WF, "mode": "id"},
+                                           "mode": "once", "options": {"waitForSubWorkflow": True}},
+                            "id": str(uuid.uuid4()), "name": "Run CA Ops", "type": "n8n-nodes-base.executeWorkflow", "typeVersion": 1.1,
+                            "position": [x + 540, y + 2600], "onError": "continueRegularOutput", "alwaysOutputData": True})
+        wf["nodes"].append({"parameters": {"mode": "runOnceForAllItems", "jsCode": "/* CA_OPS_ROUTE_V1: always answer, even if CA-17 failed */\n"
+                                           "const m = $('Mission Builder').item.json; const r = $input.first()?.json || {};\n"
+                                           "if (r.response) return [{ json: { ...m, ...r } }];\n"
+                                           "return [{ json: { ...m, response: 'Content Automation ops is unavailable right now: ' + String(r.error?.message || r.error || 'no reply').slice(0, 200) } }];"},
+                            "id": str(uuid.uuid4()), "name": "CA Ops Reply", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [x + 760, y + 2600]})
+        outs.append([{"node": "CA Ops Input", "type": "main", "index": 0}])              # rule n_rules -> CA ops
+        outs.append([{"node": "Unknown Command", "type": "main", "index": 0}])           # fallback ('extra') -> Unknown Command
+        wf["connections"]["CA Ops Input"] = {"main": [[{"node": "Run CA Ops", "type": "main", "index": 0}]]}
+        wf["connections"]["Run CA Ops"] = {"main": [[{"node": "CA Ops Reply", "type": "main", "index": 0}]]}
+        wf["connections"]["CA Ops Reply"] = {"main": [[{"node": "Compute Duration & Status", "type": "main", "index": 0}]]}
+        changed.append("CA_OPS_ROUTE_V1")
     ar = node(wf, "Abort Reply")
     if "ABORT_CANCEL_V1" not in ar["parameters"]["jsCode"]:
         ar["parameters"]["jsCode"] = """/* ABORT_CANCEL_V1 (2026-09-27): report whether a live worker process was stopped. */
