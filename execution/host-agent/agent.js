@@ -579,6 +579,9 @@ const RUNNERS = {
     if (a._codexProfile) args.push('--profile', String(a._codexProfile));
     // Bridge directive on first turn only, same rule as claude_code.
     args.push(a._resumeSession ? String(a.prompt || '') : withBridge(a.prompt));
+    // codexEntry (2026-09-27): the npm package's JS entry run through node, like cline. The old codexCli .exe path
+    // (Programs\OpenAI\Codex\bin\codex.exe) disappeared with a Codex update and every codex mission failed ENOENT.
+    if (CONFIG.codexEntry) return [process.execPath, [CONFIG.codexEntry, ...args]];
     return [CONFIG.codexCli || 'codex', args];
   },
   // Antigravity CLI (2026-09-27). Headless print mode; the prompt must be attached to the flag (-p=<prompt>).
@@ -603,7 +606,7 @@ const PROBES = {
   git: () => ['git', ['--version']],
   claude_code: () => [CONFIG.claudeCli, ['--version']],
   cline: () => [process.execPath, [CONFIG.clineEntry, '--version']],
-  codex: () => [CONFIG.codexCli, ['--version']],
+  codex: () => (CONFIG.codexEntry ? [process.execPath, [CONFIG.codexEntry, '--version']] : [CONFIG.codexCli, ['--version']]),
   agy: () => [CONFIG.agyCli || 'C:\\Users\\HP\\AppData\\Local\\agy\\bin\\agy.exe', ['changelog']],
 };
 

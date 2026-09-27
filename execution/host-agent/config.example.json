@@ -22,5 +22,6 @@
   },
   "claudeCli": "D:\\NodeJS\\npm-global\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
   "clineEntry": "D:\\NodeJS\\npm-global\\node_modules\\cline\\bin\\cline",
-  "codexCli": "C:\\Users\\HP\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe"
+  "codexCli": "C:\\Users\\HP\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
+  "codexEntry": "D:\\NodeJS\\npm-global\\node_modules\\@openai\\codex\\bin\\codex.js"
 }

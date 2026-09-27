@@ -8,6 +8,7 @@ Queue Processor (5tciQaZn57gBfGzT):
   CANCEL_FINAL_V1    a run the Host Agent reports cancelled:true is final 'Cancelled' (never retried).
   NOTICE_GATE_V1     Notify Outcome only when there is a notice (busy re-queues are silent).
   HEALTH_SKIP_V1     profile health ignores busy/cancelled outcomes.
+  MAX_RETRIES_ZERO_V1 max_retries 0 means no retries (was treated as the default 3).
   HEAVY_PICK_V1      while a heavy mission is Processing, only light manual ps:/git:/node: missions are picked.
   WAITING_REQUEUE_V1 Waiting missions are re-queued (tried_profiles reset) once an execution profile is eligible.
 Main (4X4WuF59NTK2rtqd):
@@ -113,6 +114,13 @@ if (isAgentResponse && resp.cancelled === true) {
 /* BRIDGE_FINALIZE_V1 */""", "LOCAL_BUSY_V1")
     if ok:
         fin["parameters"]["jsCode"] = js; changed.append("LOCAL_BUSY_V1+CANCEL_FINAL_V1")
+    # --- MAX_RETRIES_ZERO_V1: max_retries 0 means "no retries" (was falsy -> default 3) ---------------
+    fin = node(wf, "Finalize Outcome")
+    js, ok = rep(fin["parameters"]["jsCode"], "const maxRetries = m.max_retries ? Number(m.max_retries) : 3;",
+                 "/* MAX_RETRIES_ZERO_V1 */ const maxRetries = (m.max_retries === null || m.max_retries === undefined || m.max_retries === '') ? 3 : Number(m.max_retries);",
+                 "MAX_RETRIES_ZERO_V1")
+    if ok:
+        fin["parameters"]["jsCode"] = js; changed.append("MAX_RETRIES_ZERO_V1")
     # --- HEALTH_SKIP_V1 -----------------------------------------------------------------------
     hl = node(wf, "Update Execution Profile Health")
     js, ok = rep(hl["parameters"]["jsCode"], "const out = $('Finalize Outcome').item.json;\n",
