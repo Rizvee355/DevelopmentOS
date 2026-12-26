@@ -1,9 +1,25 @@
 {
-  "name": "developmentos",
+  "name": "@rizvee355/developmentos",
   "version": "0.5.1",
   "description": "Self-hosted AI-assisted development workflow environment powered by n8n, a zero-dependency Host Execution Agent, Launch Profiles, and Telegram control.",
   "private": true,
   "license": "Apache-2.0",
+  "bin": {
+    "developmentos": "./bin/developmentos.js"
+  },
+  "files": [
+    "bin/",
+    "execution/host-agent/agent.js",
+    "execution/host-agent/worker-supervisor.js",
+    "execution/host-agent/config.example.json",
+    "execution/host-agent/launch-profiles.json",
+    "scripts/",
+    "workflows/wf_*.json",
+    "telegram/allowed-users.example.json",
+    "telegram/command-schema.json",
+    "LICENSE",
+    "README.md"
+  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/Rizvee355/DevelopmentOS.git"

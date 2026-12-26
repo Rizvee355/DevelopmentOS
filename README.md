@@ -1,19 +1,31 @@
-# DevelopmentOS
+<div align="center">
 
-**Self-hosted AI-assisted development workflow environment — coordinate coding agents, free or paid LLM providers, local tools, safety approvals, and queued tasks from your own Telegram bot.**
+<img src="docs/assets/hero-banner.svg" alt="DevelopmentOS — Self-Hosted AI Development Workflow Control Plane" width="100%" />
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/Release-v0.5.1-0ea5e9.svg)](https://github.com/Rizvee355/DevelopmentOS/releases)
-[![Node.js](https://img.shields.io/badge/Node.js-18%2B%20%28zero%20deps%29-339933?logo=node.js&logoColor=white)](package.json)
-[![n8n](https://img.shields.io/badge/Control%20Plane-n8n%20Workflows-EA4B71)](workflows/)
-[![Showcase](https://img.shields.io/badge/Showcase-assistant.dev--os.tech-10b981)](https://assistant.dev-os.tech/)
+<br />
 
-[Interactive Showcase](https://assistant.dev-os.tech/) &nbsp;&bull;&nbsp;
-[Beginner Setup & Credentials](docs/SETUP-GUIDE.md) &nbsp;&bull;&nbsp;
-[Provider & Model Registry](docs/PROVIDER-MODEL-REGISTRY.md) &nbsp;&bull;&nbsp;
-[Architecture & Extension Guide](docs/ARCHITECTURE.md) &nbsp;&bull;&nbsp;
-[Security Policy](SECURITY.md) &nbsp;&bull;&nbsp;
-[Contributing](CONTRIBUTING.md)
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0" /></a>
+  <a href="https://github.com/Rizvee355/DevelopmentOS/releases"><img src="https://img.shields.io/badge/Release-v0.5.1-0ea5e9.svg" alt="Release v0.5.1" /></a>
+  <a href="https://github.com/Rizvee355/DevelopmentOS/actions/workflows/ci.yml"><img src="https://github.com/Rizvee355/DevelopmentOS/actions/workflows/ci.yml/badge.svg" alt="CI Validation" /></a>
+  <a href="https://github.com/Rizvee355/DevelopmentOS/pkgs/container/developmentos"><img src="https://img.shields.io/badge/GHCR-ghcr.io%2Frizvee355%2Fdevelopmentos-2496ED?logo=docker&logoColor=white" alt="GHCR Package" /></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/Node.js-18%2B%20%28zero%20deps%29-339933?logo=node.js&logoColor=white" alt="Node.js 18+" /></a>
+  <a href="https://assistant.dev-os.tech/"><img src="https://img.shields.io/badge/Showcase-assistant.dev--os.tech-10b981" alt="Showcase Website" /></a>
+</p>
+
+<p>
+  <a href="https://assistant.dev-os.tech/">Interactive Showcase</a> &nbsp;&bull;&nbsp;
+  <a href="docs/SETUP-GUIDE.md">Beginner Setup &amp; Credentials</a> &nbsp;&bull;&nbsp;
+  <a href="docs/PROVIDER-MODEL-REGISTRY.md">Provider &amp; Model Registry</a> &nbsp;&bull;&nbsp;
+  <a href="docs/ARCHITECTURE.md">Architecture &amp; Extension</a> &nbsp;&bull;&nbsp;
+  <a href="#how-developmentos-compares">Comparisons</a> &nbsp;&bull;&nbsp;
+  <a href="#frequently-asked-questions">FAQ</a> &nbsp;&bull;&nbsp;
+  <a href="SECURITY.md">Security</a>
+</p>
+
+</div>
+
+**DevelopmentOS** is a self-hosted, Apache-2.0 open-source AI development workflow control plane (`github.com/Rizvee355/DevelopmentOS` · `assistant.dev-os.tech`) that connects your private Telegram bot and n8n workflows to a zero-dependency Node.js Host Execution Agent. It queues coding tasks across Claude Code, Codex (OpenRouter `:free`, local Ollama, NVIDIA NIM), Cline, Antigravity, Git, Node.js, and PowerShell with automatic provider fallback, a fail-closed 3-tier approval gate, progress heartbeats, and scoped process cancellation.
 
 ---
 
@@ -189,7 +201,25 @@ Telegram delivers bot messages to n8n via an **HTTPS webhook**. If you run n8n o
 - At least one **AI provider** (e.g., free OpenRouter account, local Ollama, or Claude Code / Codex CLI)
 - Your own **Telegram bot** (via `@BotFather`) if using Telegram control
 
-### Quick Start
+### Option B: Container Package (GitHub Container Registry — GHCR)
+
+DevelopmentOS publishes a verified, non-root OCI container package (`node:22-alpine`) containing the unified `developmentos` CLI, preflight validator, workflow configurator, n8n bootstrapper, and Host Execution Agent:
+
+```bash
+# Pull the latest verified package from GHCR
+docker pull ghcr.io/rizvee355/developmentos:latest
+
+# Inspect CLI help and validate bundled canonical workflows
+docker run --rm ghcr.io/rizvee355/developmentos:latest help
+docker run --rm ghcr.io/rizvee355/developmentos:latest validate
+
+# Run the clean-environment test suite inside the container
+docker run --rm ghcr.io/rizvee355/developmentos:latest test
+```
+
+*(Note: For host-level Windows CLI execution such as `claude_code` or `powershell` against local repositories, run the Host Agent natively with `node bin/developmentos.js agent` or `npm run agent`.)*
+
+### Quick Start (Source Clone)
 
 ```bash
 # 1. Clone the repository
@@ -320,6 +350,41 @@ See the complete **[Architecture & Extension Guide](docs/ARCHITECTURE.md)**.
 - OS-level restricted user / container sandbox isolation guide.
 - Live per-provider health probe endpoint on the Host Agent (`POST /profiles/:name/test`).
 - Per-mission `/runner` override and token/cost metering for API-backed runners.
+
+---
+
+## How DevelopmentOS Compares
+
+| Capability | DevelopmentOS (Self-Hosted) | Raw Claude Code / Codex CLI | DIY n8n / `n8n-claw` Templates | `n8n-io/nod` / Cloud Agents (OpenHands) |
+|---|---|---|---|---|
+| **Control Interface** | Private Telegram bot (36+ commands + inline buttons) + HTTP API | Local terminal only | Telegram/chat -> ad-hoc LLM prompts | Local desktop UI or cloud web UI |
+| **Multi-Provider Fallback** | Automatic cooldown-aware fallback across `claude_code`, OpenRouter `:free`, and local Ollama | Manual switching between CLIs/keys | Usually pinned to 1 API provider | Varies; often single provider or paid cloud |
+| **Pre-Execution Safety Gate** | Fail-closed 3-tier Decision Engine (Level A/B/C) + single-use Telegram Approve/Reject | Interactive terminal prompts only (breaks headless runs) | Typically none or prompt-only | Sandbox containers or human PR review |
+| **Human-in-the-Loop Pause** | Operator Bridge pauses cleanly and resumes exact session via `/reply` | Blocks stdin when headless | Stateless follow-up messages | Web chat session |
+| **Low-RAM Serialization** | Built-in heavy concurrency = 1 + free-RAM guard + light-task pass-through | No queue or RAM gate | No host process supervisor | Heavy Docker/cloud footprint |
+| **Infrastructure & Cost** | Apache-2.0, zero external DB (n8n SQLite), zero npm deps in Host Agent | Per-CLI subscription/API | Often requires Supabase/Postgres | Cloud billing or high local RAM |
+
+---
+
+## Frequently Asked Questions
+
+### What is DevelopmentOS?
+DevelopmentOS is a self-hosted, Apache-2.0 open-source control plane that coordinates AI coding CLIs (Claude Code, Codex, Cline, Antigravity) and local tools (Git, Node.js, PowerShell) from your own Telegram bot using n8n workflows and a zero-dependency Node.js Host Execution Agent. It is not a commercial SaaS product and is unrelated to `dev-os.app`.
+
+### Can I run DevelopmentOS with free LLM providers?
+Yes. DevelopmentOS supports free-tier OpenRouter models (`:free`) for `/ask`, Level B safety reasoning, and Codex coding profiles, as well as local offline Ollama (`llama3.2`) with zero API keys. Free-tier rate limits, model availability, and quotas are controlled by each provider, so DevelopmentOS uses automatic cooldowns and fallback profiles when limits are hit.
+
+### How does DevelopmentOS keep autonomous coding agents safe?
+Every incoming Telegram command is restricted to your numeric Telegram user ID (`from.id`). Queued tasks pass through a fail-closed 3-tier Decision Engine before execution: destructive shell/git patterns (including `rm -rf`, `git:reset --hard`, `.env`) and all `/deploy` commands pause and send single-use Approve/Reject buttons in Telegram. All runners spawn with `shell: false`, and the Host Agent requires a 64-hex Bearer token on `127.0.0.1:7477`. Note that `allowedRoot` restricts `cwd` only and is not an OS filesystem sandbox (see [`SECURITY.md`](SECURITY.md)).
+
+### Does DevelopmentOS require ngrok or Docker?
+Neither is mandatory. Telegram webhooks require a public HTTPS endpoint forwarding to n8n — you can use ngrok, Cloudflare Tunnel (`cloudflared`), Tailscale Funnel, or a VPS reverse proxy. n8n can run natively via `npm install -g n8n` (recommended for <= 8 GB RAM) or via the included [`docker-compose.yml`](docker-compose.yml).
+
+### Does DevelopmentOS work on Linux and macOS?
+The n8n control plane runs on any OS. As of `v0.5.1`, the Host Execution Agent also runs on Linux/macOS with POSIX `SIGTERM`/`SIGKILL` cancellation and timeout support (verified on `ubuntu-latest` CI and inside the `ghcr.io/rizvee355/developmentos` container). Full PID+creation-time descendant-tree supervision (`Win32_Process`), `watchdog.ps1`, and the `powershell` runner remain Windows-specific.
+
+### How is DevelopmentOS licensed and packaged?
+DevelopmentOS is licensed under the permissive **Apache License 2.0** (`LICENSE`), distributed via GitHub source (`npm run agent` / `node bin/developmentos.js`) and as an OCI container package at `ghcr.io/rizvee355/developmentos`.
 
 ---
 

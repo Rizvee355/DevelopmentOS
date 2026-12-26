@@ -283,6 +283,14 @@ function testExistingOfflineSuites() {
   ], { encoding: 'utf8' });
   check('test_2026-09-27-worker-lifecycle.js passes on sanitized workflows (27/27)', wlRun.status === 0 && /27\/27 checks passed/.test(wlRun.stdout), wlRun.stderr || wlRun.stdout.slice(-200));
 
+  const cliPath = path.join(ROOT, 'bin', 'developmentos.js');
+  const cliVer = spawnSync(process.execPath, [cliPath, 'version'], { encoding: 'utf8' });
+  check('CLI `developmentos version` prints package version', cliVer.status === 0 && /developmentos\s+0\.5\.1/.test(cliVer.stdout), cliVer.stdout);
+  const cliHelp = spawnSync(process.execPath, [cliPath, 'help'], { encoding: 'utf8' });
+  check('CLI `developmentos help` exits 0 with command list', cliHelp.status === 0 && /ghcr\.io\/rizvee355\/developmentos/.test(cliHelp.stdout));
+  const cliBad = spawnSync(process.execPath, [cliPath, 'nonexistent-subcmd'], { encoding: 'utf8' });
+  check('CLI rejects unknown subcommand with non-zero exit', cliBad.status !== 0);
+
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 

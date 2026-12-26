@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-label="DevelopmentOS — Self-Hosted AI Development Control Plane">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="55%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e293b" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="340" rx="16" fill="url(#bg)"/>
+  <rect width="1280" height="340" rx="16" fill="url(#grid)" opacity="0.45"/>
+  <rect x="0" y="0" width="1280" height="4" rx="2" fill="url(#accent)"/>
+
+  <!-- Brand Mark -->
+  <rect x="64" y="56" width="52" height="52" rx="10" fill="#f8fafc"/>
+  <text x="90" y="92" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="30" font-weight="700" fill="#0b1120">D</text>
+
+  <!-- Eyebrow -->
+  <text x="134" y="75" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" font-weight="600" letter-spacing="2" fill="#38bdf8">OPEN-SOURCE · SELF-HOSTED · APACHE-2.0</text>
+  <text x="134" y="106" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="38" font-weight="700" fill="#f8fafc">DevelopmentOS</text>
+
+  <!-- Subtitle -->
+  <text x="64" y="156" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="20" fill="#cbd5e1">Coordinate AI coding CLIs, free or paid LLM providers, 3-tier safety gates,</text>
+  <text x="64" y="186" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="20" fill="#cbd5e1">and queued tasks from your own private Telegram bot.</text>
+
+  <!-- Pill Badges -->
+  <g font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" font-weight="600">
+    <rect x="64" y="220" width="176" height="34" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="152" y="242" text-anchor="middle" fill="#38bdf8">n8n · 10 Workflows</text>
+
+    <rect x="252" y="220" width="214" height="34" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="359" y="242" text-anchor="middle" fill="#34d399">Zero-Dep Node.js Agent</text>
+
+    <rect x="478" y="220" width="212" height="34" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="584" y="242" text-anchor="middle" fill="#a5b4fc">OpenRouter :free + Ollama</text>
+
+    <rect x="702" y="220" width="186" height="34" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="795" y="242" text-anchor="middle" fill="#fbbf24">Level A / B / C Gate</text>
+  </g>
+
+  <!-- Right Flow Diagram Card -->
+  <rect x="928" y="48" width="288" height="244" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+  <text x="952" y="80" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="1.5" fill="#94a3b8">CONTROL PLANE FLOW</text>
+
+  <rect x="952" y="96" width="240" height="34" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-opacity="0.6"/>
+  <text x="1072" y="118" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" fill="#f8fafc">1. Your Telegram Bot</text>
+
+  <text x="1072" y="146" text-anchor="middle" font-family="monospace" font-size="13" fill="#64748b">↓</text>
+
+  <rect x="952" y="152" width="240" height="34" rx="6" fill="#1e293b" stroke="#a5b4fc" stroke-opacity="0.6"/>
+  <text x="1072" y="174" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" fill="#f8fafc">2. n8n Gate + Profile Router</text>
+
+  <text x="1072" y="202" text-anchor="middle" font-family="monospace" font-size="13" fill="#64748b">↓</text>
+
+  <rect x="952" y="208" width="240" height="34" rx="6" fill="#1e293b" stroke="#34d399" stroke-opacity="0.6"/>
+  <text x="1072" y="230" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" fill="#f8fafc">3. Host Agent + AI CLIs</text>
+
+  <text x="1072" y="274" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="11" fill="#94a3b8">assistant.dev-os.tech · GHCR Ready</text>
+
+  <!-- Footer Strip -->
+  <text x="64" y="294" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" fill="#64748b">github.com/Rizvee355/DevelopmentOS  ·  ghcr.io/rizvee355/developmentos</text>
+</svg>
