@@ -17,7 +17,7 @@
 
 <p>
   <a href="https://assistant.dev-os.tech/"><strong>Official Showcase Website</strong></a> &nbsp;&bull;&nbsp;
-  <a href="#product-demo-video">Demo Preview</a> &nbsp;&bull;&nbsp;
+  <a href="#developmentos--product-showcase">4K Showcase Video</a> &nbsp;&bull;&nbsp;
   <a href="docs/SETUP-GUIDE.md">Beginner Setup &amp; Credentials</a> &nbsp;&bull;&nbsp;
   <a href="docs/PROVIDER-MODEL-REGISTRY.md">Provider &amp; Model Registry</a> &nbsp;&bull;&nbsp;
   <a href="docs/ARCHITECTURE.md">Architecture &amp; Extension</a> &nbsp;&bull;&nbsp;
@@ -31,18 +31,20 @@
 
 ---
 
-## Product Demo Video
+## DevelopmentOS — Product Showcase
 
-<!-- VIDEO_URL_PLACEHOLDER: Replace the href below with the final YouTube/walkthrough video URL once published -->
+<!-- YOUTUBE_URL_PLACEHOLDER: Once uploaded to YouTube, replace the href below with your public YouTube video URL (e.g., https://www.youtube.com/watch?v=YOUR_VIDEO_ID) -->
 <div align="center">
 
-<a href="https://assistant.dev-os.tech/#demo-video" title="DevelopmentOS Walkthrough Preview — Full video coming soon">
-  <img src="docs/assets/video-thumbnail.jpg" alt="Control Your AI Coders — Claude, Codex, and Antigravity orchestrated via Telegram and DevelopmentOS (Video walkthrough coming soon)" width="88%" />
+<a href="https://assistant.dev-os.tech/#demo-video" title="Watch the DevelopmentOS 4K UHD Product Showcase (2:07)">
+  <img src="docs/assets/video-thumbnail.jpg" alt="DevelopmentOS — Product Showcase: Control Your AI Coders (Claude, Codex, Antigravity) via Telegram and n8n" width="88%" />
 </a>
 
 <p>
-  <strong>Walkthrough Video Preview (Coming Soon)</strong> &mdash;
-  <a href="https://assistant.dev-os.tech/#experience">Try the Interactive Telegram Demo on assistant.dev-os.tech &rarr;</a>
+  <strong>Watch the 4K UHD Product Showcase (2:07)</strong> &mdash;
+  <a href="https://assistant.dev-os.tech/#demo-video"><strong>Play on Showcase Website</strong></a> &nbsp;&bull;&nbsp;
+  <a href="https://github.com/Rizvee355/DevelopmentOS/releases/download/v0.5.1/DevelopmentOS-Showcase-4K.mp4">Download 4K Master (145.8 MB MP4)</a> &nbsp;&bull;&nbsp;
+  <a href="https://assistant.dev-os.tech/#experience">Interactive Telegram Demo</a>
 </p>
 
 </div>
