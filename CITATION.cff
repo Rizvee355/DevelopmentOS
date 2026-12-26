@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you reference DevelopmentOS in articles, benchmarks, or research, please cite it using the metadata below."
+type: software
+title: "DevelopmentOS: Self-Hosted AI Development Workflow Control Plane"
+authors:
+  - family-names: "Ahmed"
+    given-names: "Rizvee"
+    alias: "Rizvee355"
+repository-code: "https://github.com/Rizvee355/DevelopmentOS"
+url: "https://assistant.dev-os.tech/"
+license: Apache-2.0
+version: "0.5.1"
+date-released: "2026-12-26"
+keywords:
+  - ai-development
+  - n8n
+  - telegram-bot
+  - llm-routing
+  - self-hosted
+  - claude-code
+  - codex
+  - openrouter
+  - ollama
