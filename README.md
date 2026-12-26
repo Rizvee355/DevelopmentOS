@@ -1,31 +1,51 @@
 <div align="center">
 
-<img src="docs/assets/hero-banner.svg" alt="DevelopmentOS — Self-Hosted AI Development Workflow Control Plane" width="100%" />
+<a href="https://assistant.dev-os.tech/">
+  <img src="docs/assets/hero-section.png" alt="DevelopmentOS — Control your Claude, Codex, and Antigravity AI coding agents via Telegram and n8n" width="100%" />
+</a>
 
 <br />
 
 <p>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-be123c.svg" alt="License: Apache-2.0" /></a>
   <a href="https://github.com/Rizvee355/DevelopmentOS/releases"><img src="https://img.shields.io/badge/Release-v0.5.1-0ea5e9.svg" alt="Release v0.5.1" /></a>
   <a href="https://github.com/Rizvee355/DevelopmentOS/actions/workflows/ci.yml"><img src="https://github.com/Rizvee355/DevelopmentOS/actions/workflows/ci.yml/badge.svg" alt="CI Validation" /></a>
   <a href="https://github.com/Rizvee355/DevelopmentOS/pkgs/container/developmentos"><img src="https://img.shields.io/badge/GHCR-ghcr.io%2Frizvee355%2Fdevelopmentos-2496ED?logo=docker&logoColor=white" alt="GHCR Package" /></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Node.js-18%2B%20%28zero%20deps%29-339933?logo=node.js&logoColor=white" alt="Node.js 18+" /></a>
-  <a href="https://assistant.dev-os.tech/"><img src="https://img.shields.io/badge/Showcase-assistant.dev--os.tech-10b981" alt="Showcase Website" /></a>
+  <a href="https://assistant.dev-os.tech/"><img src="https://img.shields.io/badge/Showcase-assistant.dev--os.tech-be123c" alt="Official Showcase Website" /></a>
 </p>
 
 <p>
-  <a href="https://assistant.dev-os.tech/">Interactive Showcase</a> &nbsp;&bull;&nbsp;
+  <a href="https://assistant.dev-os.tech/"><strong>Official Showcase Website</strong></a> &nbsp;&bull;&nbsp;
+  <a href="#product-demo-video">Demo Preview</a> &nbsp;&bull;&nbsp;
   <a href="docs/SETUP-GUIDE.md">Beginner Setup &amp; Credentials</a> &nbsp;&bull;&nbsp;
   <a href="docs/PROVIDER-MODEL-REGISTRY.md">Provider &amp; Model Registry</a> &nbsp;&bull;&nbsp;
   <a href="docs/ARCHITECTURE.md">Architecture &amp; Extension</a> &nbsp;&bull;&nbsp;
-  <a href="#how-developmentos-compares">Comparisons</a> &nbsp;&bull;&nbsp;
   <a href="#frequently-asked-questions">FAQ</a> &nbsp;&bull;&nbsp;
   <a href="SECURITY.md">Security</a>
 </p>
 
 </div>
 
-**DevelopmentOS** is a self-hosted, Apache-2.0 open-source AI development workflow control plane (`github.com/Rizvee355/DevelopmentOS` · `assistant.dev-os.tech`) that connects your private Telegram bot and n8n workflows to a zero-dependency Node.js Host Execution Agent. It queues coding tasks across Claude Code, Codex (OpenRouter `:free`, local Ollama, NVIDIA NIM), Cline, Antigravity, Git, Node.js, and PowerShell with automatic provider fallback, a fail-closed 3-tier approval gate, progress heartbeats, and scoped process cancellation.
+**DevelopmentOS** is a self-hosted, Apache-2.0 open-source AI coding agent orchestration and development workflow control plane (**[assistant.dev-os.tech](https://assistant.dev-os.tech/)** &middot; `github.com/Rizvee355/DevelopmentOS`) that connects your private Telegram bot and 10 n8n workflows (15 SQLite Data Tables) to a zero-dependency Node.js Host Execution Agent. Control **Claude Code**, **Codex** (OpenRouter `:free`, local Ollama, NVIDIA NIM), **Cline**, **Antigravity (`agy`)**, **Git**, **Node.js**, and **PowerShell** with automatic provider fallback, a fail-closed 3-tier safety approval gate, progress heartbeats, and scoped process cancellation.
+
+---
+
+## Product Demo Video
+
+<!-- VIDEO_URL_PLACEHOLDER: Replace the href below with the final YouTube/walkthrough video URL once published -->
+<div align="center">
+
+<a href="https://assistant.dev-os.tech/#demo-video" title="DevelopmentOS Walkthrough Preview — Full video coming soon">
+  <img src="docs/assets/video-thumbnail.jpg" alt="Control Your AI Coders — Claude, Codex, and Antigravity orchestrated via Telegram and DevelopmentOS (Video walkthrough coming soon)" width="88%" />
+</a>
+
+<p>
+  <strong>Walkthrough Video Preview (Coming Soon)</strong> &mdash;
+  <a href="https://assistant.dev-os.tech/#experience">Try the Interactive Telegram Demo on assistant.dev-os.tech &rarr;</a>
+</p>
+
+</div>
 
 ---
 

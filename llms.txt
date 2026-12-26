@@ -1,25 +1,19 @@
 # DevelopmentOS
 
-> Self-hosted, Apache-2.0 open-source AI-assisted development workflow environment built on n8n workflows and a zero-dependency Node.js Host Execution Agent, controlled through your own private Telegram bot.
+> Self-hosted, Apache-2.0 open-source AI coding agent orchestration and workflow control plane (`github.com/Rizvee355/DevelopmentOS` · `assistant.dev-os.tech`) connecting your private Telegram bot and 10 n8n workflows (15 SQLite Data Tables) to a zero-dependency Node.js Host Execution Agent.
 
-- Canonical Repository: https://github.com/Rizvee355/DevelopmentOS
-- Showcase Website: https://assistant.dev-os.tech/
-- Container Package (GHCR): ghcr.io/rizvee355/developmentos
-- License: Apache-2.0
-- Latest Release: v0.5.1
+## Core Capabilities
+- **AI Coding Agent Orchestration**: Coordinate Claude Code (`claude_code`), OpenAI Codex CLI (`codex` via OpenRouter `:free`, local Ollama, or NVIDIA NIM), Cline (`cline`), Antigravity CLI (`agy`), plus local `git`, `node`, and `powershell` runners.
+- **Provider & Model Registries + Fallback**: Manage providers (`/provider`), models (`/models`, `/model` with live OpenRouter `:free` discovery), and runnable profiles (`/profiles`, `launch-profiles.json`) with automatic cooldown-aware fallback.
+- **Fail-Closed 3-Tier Safety Gate**: Level A auto-run, Level B OpenRouter AI reasoning, and Level C single-use Telegram Approve/Reject gates for destructive commands and `/deploy`.
+- **Reliable Background Supervision**: Serialized heavy-worker concurrency (`maxHeavyConcurrent: 1`), free-RAM guard, adaptive command timeouts, progress heartbeats, Operator Bridge pause/resume (`/reply`), and scoped cancellation (`/abort`).
 
-## Core Facts
-- Architecture: Two-layer separation — (1) n8n Control Plane (10 canonical workflows + 15 n8n Data Tables in SQLite) and (2) zero-dependency Node.js 18+ Host Execution Agent (`127.0.0.1:7477`) with Bearer token auth and fail-closed startup.
-- Supported Runners (7): `claude_code`, `codex`, `cline`, `agy`, `git`, `node`, `powershell`.
-- Provider & Model Registries: Vendor-level `provider_registry`, `model_registry` (plus live OpenRouter free text-model catalog discovery), `execution_profiles` (dynamic priority/cooldown/time-window fallback), and `execution/host-agent/launch-profiles.json`.
-- Free & Local LLM Support: Supports OpenRouter `:free` models and local offline Ollama (`llama3.2`) alongside paid CLI subscriptions. Provider quotas and availability are controlled by each provider.
-- Safety Controls: Strict numeric Telegram `user_id` allowlist, `spawn(shell: false)`, fail-closed 3-tier Decision Engine (Level A auto-run, Level B AI review, Level C single-use Telegram Approve/Reject), adaptive command timeouts, heavy-worker concurrency = 1 + RAM guard, and Operator Bridge human-in-the-loop pause/resume (`/reply`).
-- Honest Limitations: `allowedRoot` is a working-directory (`cwd`) guard, not an OS filesystem sandbox (only `codex` enforces `--sandbox workspace-write`). Full PID+creation-time descendant-tree supervision (`Win32_Process`/`taskkill`), `watchdog.ps1`, and the `powershell` runner target Windows hosts; Linux/macOS supports core Host Agent execution and POSIX `SIGTERM`/`SIGKILL` cancellation/timeout fallback (verified in GitHub Actions `ubuntu-latest` CI).
-
-## Primary Documentation
-- [README](https://github.com/Rizvee355/DevelopmentOS/blob/main/README.md): Project overview, implementation status, comparison table, FAQ, and quick start.
-- [Beginner Setup & Credential Guide](https://github.com/Rizvee355/DevelopmentOS/blob/main/docs/SETUP-GUIDE.md): Step-by-step setup for API keys, BotFather Telegram bots, n8n, ngrok/Cloudflare Tunnel, and exact configuration reference.
-- [Provider & Model Registry Guide](https://github.com/Rizvee355/DevelopmentOS/blob/main/docs/PROVIDER-MODEL-REGISTRY.md): Plain-English explanation of providers, models, execution profiles, launch profiles, and free OpenRouter + Ollama setup.
-- [Architecture & Extension Guide](https://github.com/Rizvee355/DevelopmentOS/blob/main/docs/ARCHITECTURE.md): Repository map, Host Agent HTTP API, extending runners/commands, and Linux/macOS adaptation notes.
-- [Security Policy](https://github.com/Rizvee355/DevelopmentOS/blob/main/SECURITY.md): Enforced security boundaries, honest caveats, and secret hygiene.
-- [Search & Indexing Guide](https://github.com/Rizvee355/DevelopmentOS/blob/main/docs/SEARCH-INDEXING.md): Google Search Console, Bing Webmaster Tools, IndexNow, and visibility guide.
+## Official Links
+- Interactive Showcase & FAQ: https://assistant.dev-os.tech/
+- Official GitHub Repository: https://github.com/Rizvee355/DevelopmentOS
+- Beginner Setup & Credential Guide: https://github.com/Rizvee355/DevelopmentOS/blob/main/docs/SETUP-GUIDE.md
+- Provider & Model Registry Guide: https://github.com/Rizvee355/DevelopmentOS/blob/main/docs/PROVIDER-MODEL-REGISTRY.md
+- Architecture & Extension Guide: https://github.com/Rizvee355/DevelopmentOS/blob/main/docs/ARCHITECTURE.md
+- Security Policy & Boundaries: https://github.com/Rizvee355/DevelopmentOS/blob/main/SECURITY.md
+- Container Package (GHCR): https://github.com/Rizvee355/DevelopmentOS/pkgs/container/developmentos
+- Releases: https://github.com/Rizvee355/DevelopmentOS/releases
