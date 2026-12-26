@@ -11,7 +11,7 @@
 #          -v "$PWD/workspace:/workspace" \
 #          ghcr.io/rizvee355/developmentos:latest agent
 
-FROM node:22-alpine
+FROM node:26-alpine
 
 ARG VERSION=0.5.1
 ARG VCS_REF=main
