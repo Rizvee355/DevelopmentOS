@@ -42,7 +42,7 @@ DevelopmentOS/
 ├── scripts/
 │   ├── validate-config.js                 # Preflight config & workflow validator (`npm run validate`)
 │   ├── configure-workflows.js             # Generates per-user configured workflows (`npm run configure`)
-│   └── bootstrap-n8n.js                   # Creates 14 Data Tables, seeds rows, imports workflows (`npm run bootstrap`)
+│   └── bootstrap-n8n.js                   # Creates 15 Data Tables, seeds rows, imports workflows (`npm run bootstrap`)
 │
 ├── tests/
 │   └── run-all.js                         # Clean-environment unit + isolated integration suite (`npm test`)
@@ -121,13 +121,14 @@ All routes require `Authorization: Bearer <token>` (from `execution/host-agent/c
 4. **Telegram formatting gotcha**: If a reply embeds untrusted user text or stdout, set `additionalFields.parse_mode: "HTML"` and escape `&`, `<`, `>`.
 
 ### D. Adapting the Host Agent for Linux / macOS
-The n8n control plane is already OS-agnostic. Only two small areas of the Host Agent are Windows-specific:
-1. **`execution/host-agent/agent.js`**:
-   - `killTree(child)`: replace `taskkill /pid <pid> /T /F` with `process.kill(-child.pid, 'SIGKILL')` (with `detached: true` on `spawn` for POSIX process groups).
-   - `RUNNERS.powershell`: replace or supplement with a `bash` / `sh` runner if needed (`['bash', ['-lc', ...]]` only if explicitly desired — prefer structured commands).
-2. **`execution/host-agent/worker-supervisor.js`**:
-   - `snapshot()`: replace the PowerShell `Win32_Process` CIM query with `ps -eo pid=,ppid=,comm=,lstart=` parsing.
-   - `taskkill()`: replace with POSIX `process.kill(pid, 'SIGTERM')` followed by `SIGKILL` after `graceMs`.
+The n8n control plane is already OS-agnostic, and `worker-supervisor.js` (`stopTree()`) already includes a POSIX `SIGTERM` -> `SIGKILL` fallback for `POST /cancel` and timeout termination on Linux/macOS (verified in GitHub Actions `ubuntu-latest` CI). The remaining Windows-specific pieces are:
+1. **`execution/host-agent/worker-supervisor.js`**:
+   - `snapshot()`: uses PowerShell `Win32_Process` CIM queries for full PID+creation-time ownership and grandchild/orphan tree tracking. Replace with `ps -eo pid=,ppid=,comm=,lstart=` parsing and POSIX process-group kills (`process.kill(-pid, ...)`) if you need full descendant-tree supervision on Linux/macOS.
+2. **`execution/host-agent/agent.js`**:
+   - `killTree(child)`: emergency fallback still invokes `taskkill` (falling back to `child.kill()` on non-Windows); switch `spawn` to `detached: true` + `process.kill(-child.pid, 'SIGKILL')` for full process-group cleanup.
+   - `RUNNERS.powershell`: Windows PowerShell runner; add a `bash`/`sh` runner only if explicitly desired (prefer structured commands with `shell: false`).
+3. **`execution/host-agent/watchdog.ps1`**:
+   - Windows Scheduled Task crash-recovery helper; on Linux/macOS use `systemd` or `launchd` instead.
 
 ### E. Hardening Execution with OS-Level Isolation
 Because `allowedRoot` restricts only `cwd` (not absolute paths), the recommended production hardening path is:

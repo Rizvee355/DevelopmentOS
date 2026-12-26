@@ -36,6 +36,12 @@ DevelopmentOS is a **self-hosted personal/operator control plane** designed to e
 4. **Telegram Webhook exposure**:
    - Exposing n8n via ngrok or a reverse proxy exposes the n8n HTTP port to the internet. Always enable strong n8n UI authentication and rely on n8n's webhook secret token validation.
 
+## Git History & Sanitization Scope
+
+- **Zero secrets in Git history:** All 21 pre-release commits and current `HEAD` were audited for API keys, Telegram bot tokens, bearer tokens, private keys, and credentials; none were found.
+- **HEAD sanitized (`v0.5.0+`):** Current tracked files contain no personal email addresses, numeric Telegram user IDs, personal webhook UUIDs, or personal ngrok domains.
+- **Historical commits preserved:** Pre-`v0.5.0` commits in Git history still contain non-secret operational identifiers (author email inside historical n8n export metadata, a numeric Telegram user ID, and a former ngrok subdomain) because Git history was intentionally preserved rather than rewritten. Anyone forking or auditing should always use `v0.5.0+` / `main` as their baseline.
+
 ## Secret Hygiene Checklist
 
 Never commit or share:

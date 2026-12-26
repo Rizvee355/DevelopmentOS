@@ -1,5 +1,13 @@
 # DevelopmentOS — Build Log
 
+## 2026-12-26 — v0.5.1: Cross-Platform POSIX Process Termination & Consistency Polish
+
+- Added POSIX `SIGTERM` -> `SIGKILL` fallback in `execution/host-agent/worker-supervisor.js` (`stopTree()`) when `process.platform !== 'win32'`, leaving Windows PID+creation-time process-tree supervision unchanged while enabling clean `POST /cancel` and timeout termination on Linux/macOS and passing GitHub Actions CI on both `windows-latest` and `ubuntu-latest` (86/86 checks).
+- Updated `LICENSE` to canonical SPDX Apache-2.0 text for GitHub license detection.
+- Reconciled `v0.5.1` version strings, Data Table count (`15`), platform compatibility notes, README badge/anchor links, and historical sanitization notes in `SECURITY.md`.
+
+---
+
 ## 2026-12-26 — v0.5.0: Open-Source Public Release Readiness
 
 Transforms DevelopmentOS from a personal operational control plane into a sanitized, documented, reproducible open-source project under the Apache-2.0 license.
