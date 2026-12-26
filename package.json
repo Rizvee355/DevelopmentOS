@@ -1,6 +1,6 @@
 {
   "name": "developmentos",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Self-hosted AI-assisted development workflow environment powered by n8n, a zero-dependency Host Execution Agent, Launch Profiles, and Telegram control.",
   "private": true,
   "license": "Apache-2.0",

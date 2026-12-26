@@ -3,8 +3,8 @@
 **Self-hosted AI-assisted development workflow environment — coordinate coding agents, free or paid LLM providers, local tools, safety approvals, and queued tasks from your own Telegram bot.**
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/Release-v0.5.0-0ea5e9.svg)](https://github.com/Rizvee355/DevelopmentOS/releases)
-[![Node.js](https://img.shields.io/badge/Node.js-18%2B%20(zero%20deps)-339933?logo=node.js&logoColor=white)](package.json)
+[![Release](https://img.shields.io/badge/Release-v0.5.1-0ea5e9.svg)](https://github.com/Rizvee355/DevelopmentOS/releases)
+[![Node.js](https://img.shields.io/badge/Node.js-18%2B%20%28zero%20deps%29-339933?logo=node.js&logoColor=white)](package.json)
 [![n8n](https://img.shields.io/badge/Control%20Plane-n8n%20Workflows-EA4B71)](workflows/)
 [![Showcase](https://img.shields.io/badge/Showcase-assistant.dev--os.tech-10b981)](https://assistant.dev-os.tech/)
 
@@ -17,7 +17,7 @@
 
 ---
 
-> **Honest Status (`v0.5.0` — Open-Source Release):** DevelopmentOS is a working, self-hosted control plane built on **n8n workflows** and a **zero-dependency Node.js Host Execution Agent**. It is ready for developers and AI engineers who are comfortable setting up their own n8n instance, Telegram bot, and AI provider accounts. The Host Execution Agent currently targets **Windows hosts** (with a documented path to adapt for Linux/macOS), and `allowedRoot` is a working-directory guard rather than an OS filesystem sandbox. See [Implementation Status](#implementation-status) and [Limitations & Roadmap](#limitations-and-roadmap) before deploying.
+> **Honest Status (`v0.5.1` — Open-Source Release):** DevelopmentOS is a working, self-hosted control plane built on **n8n workflows** and a **zero-dependency Node.js Host Execution Agent**. It is ready for developers and AI engineers who are comfortable setting up their own n8n instance, Telegram bot, and AI provider accounts. The Host Execution Agent's full PID+creation-time descendant-tree supervision (`Win32_Process`/`taskkill`), `watchdog.ps1`, and `powershell` runner target **Windows hosts**; Linux/macOS supports core Host Agent execution plus POSIX `SIGTERM`/`SIGKILL` cancellation & timeout termination (verified on `ubuntu-latest` CI), without full descendant-tree tracking. `allowedRoot` is a working-directory guard rather than an OS filesystem sandbox. See [Implementation Status](#5-implementation-status) and [Limitations & Roadmap](#18-limitations-and-roadmap) before deploying.
 
 ---
 
@@ -74,7 +74,7 @@ Public documentation strictly reflects what exists in this repository today:
 | Status | Components |
 |---|---|
 | **Implemented & Working** | Host Execution Agent (`agent.js` + `worker-supervisor.js`, 7 runners, Bearer auth, adaptive command timeouts, active mission tracking, graceful cancel, orphan reconciliation, RAM/heavy gate, live exec logs, Operator Bridge); 10 canonical n8n workflows; 36+ Telegram commands & inline pickers; fail-closed Decision Engine (Levels A/B/C with negation-aware screening & single-use approvals); dynamic `execution_profiles` fallback routing; `launch-profiles.json`; setup/bootstrap scripts (`validate-config.js`, `configure-workflows.js`, `bootstrap-n8n.js`); offline & isolated test suite (`npm test`). |
-| **Partially Implemented / Needs Configuration** | `/provider test` checks Host Agent `/health` and displays stored registry fields (does not actively probe each vendor API); `/profile test` is an honest stub pending a Host Agent test endpoint; `/cost` tracks compute duration (tokens/USD report `0` = not metered); `codex-nvidia` is a placeholder profile awaiting your API key & model; Host Agent process supervision targets Windows hosts (`taskkill` / `Win32_Process`); Telegram webhooks require a public HTTPS tunnel (ngrok, Cloudflare Tunnel, or reverse proxy). |
+| **Partially Implemented / Needs Configuration** | `/provider test` checks Host Agent `/health` and displays stored registry fields (does not actively probe each vendor API); `/profile test` is an honest stub pending a Host Agent test endpoint; `/cost` tracks compute duration (tokens/USD report `0` = not metered); `codex-nvidia` is a placeholder profile awaiting your API key & model; Host Agent supports POSIX `SIGTERM`/`SIGKILL` cancellation on Linux/macOS, while full PID+creation-time descendant-tree supervision (`Win32_Process`/`taskkill`), `watchdog.ps1`, and the `powershell` runner are Windows-specific; Telegram webhooks require a public HTTPS tunnel (ngrok, Cloudflare Tunnel, or reverse proxy). |
 | **Planned / Not Implemented** | OS-level filesystem sandbox / restricted user deny-ACLs (see [Security Policy](SECURITY.md)); per-mission `/runner` CLI override; automated background vendor health poller; Host Agent profile CRUD HTTP API (`POST/PUT/DELETE /profiles`); parallel heavy AI workers; multi-user Telegram RBAC. |
 
 ---
@@ -155,7 +155,7 @@ You control DevelopmentOS through **your own Telegram bot** created with `@BotFa
 - **Providers & Models**: `/provider`, `/model`, `/models`, `/profiles`, `/profile`, `/projects`
 - **Notes**: `/idea`, `/ideas`, `/checkpoint`, `/checkpoints`, `/start`, `/help`
 
-Every command is locked to your numeric Telegram user ID (`from.id`, never `@username`). See [`telegram/commands.md`](telegram/commands.md) and [`docs/SETUP-GUIDE.md#2-telegram-bot-setup`](docs/SETUP-GUIDE.md#2-telegram-bot-setup).
+Every command is locked to your numeric Telegram user ID (`from.id`, never `@username`). See [`telegram/commands.md`](telegram/commands.md) and [`docs/SETUP-GUIDE.md#2-telegram-bot-setup-10-steps`](docs/SETUP-GUIDE.md#2-telegram-bot-setup-10-steps).
 
 ---
 
@@ -185,7 +185,7 @@ Telegram delivers bot messages to n8n via an **HTTPS webhook**. If you run n8n o
 
 - **Node.js 18+** (tested on Node 20/24; zero external npm packages required for the Host Agent & scripts)
 - **n8n 2.x** (native npm install or Docker via `docker-compose.yml`)
-- **Windows** for the full Host Execution Agent (`agent.js` + `worker-supervisor.js`). *(n8n workflows run on any OS; see [Linux/macOS adaptation notes](docs/ARCHITECTURE.md#adapting-the-host-agent-for-linuxmacos).)*
+- **Windows** for full Host Execution Agent features (`Win32_Process` descendant-tree supervision, `watchdog.ps1`, `powershell` runner). *(n8n workflows run on any OS; the Host Agent also runs on Linux/macOS with POSIX `SIGTERM`/`SIGKILL` cancellation & timeout termination — see [Linux/macOS adaptation notes](docs/ARCHITECTURE.md#d-adapting-the-host-agent-for-linux--macos).)*
 - At least one **AI provider** (e.g., free OpenRouter account, local Ollama, or Claude Code / Codex CLI)
 - Your own **Telegram bot** (via `@BotFather`) if using Telegram control
 
@@ -308,7 +308,7 @@ See the complete **[Architecture & Extension Guide](docs/ARCHITECTURE.md)**.
 ## 18. Limitations and Roadmap
 
 **Current limitations:**
-- Host Agent (`agent.js` + `worker-supervisor.js`) uses Windows process tools (`taskkill`, `powershell.exe`, `Win32_Process`) — Linux/macOS requires adapting those helpers.
+- Host Agent (`agent.js` + `worker-supervisor.js`) includes POSIX `SIGTERM`/`SIGKILL` fallback for `POST /cancel` and timeouts on Linux/macOS, but full PID+creation-time descendant-tree supervision (`Win32_Process`/`taskkill`), `watchdog.ps1`, and the `powershell` runner remain Windows-specific.
 - `allowedRoot` is a `cwd` check, not an OS sandbox (only `codex` runs inside `--sandbox workspace-write`).
 - `/provider test` and `/profile test` do not yet perform live per-vendor API probes.
 - `/cost` tracks compute duration only (`$0.00` means not metered).
