@@ -13,7 +13,10 @@
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [0, 300],
+      "position": [
+        0,
+        300
+      ],
       "id": "classify_output",
       "name": "Classify Output"
     },
@@ -23,7 +26,10 @@
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [220, 100],
+      "position": [
+        220,
+        100
+      ],
       "id": "level_a",
       "name": "Level A - Auto Continue"
     },
@@ -33,17 +39,23 @@
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [220, 300],
+      "position": [
+        220,
+        300
+      ],
       "id": "level_b",
       "name": "Level B - AI Reasoning"
     },
     {
       "parameters": {
-        "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"C\") {\n  return [{\n    json: {\n      action: \"pause\",\n      message: \"Approval required\",\n      mission_id: decision.mission_id,\n      reason: decision.reason,\n      chat_id: 1980231019\n    }\n  }];\n} else {\n  return [];"
+        "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"C\") {\n  return [{\n    json: {\n      action: \"pause\",\n      message: \"Approval required\",\n      mission_id: decision.mission_id,\n      reason: decision.reason,\n      chat_id: Number((typeof $env !== 'undefined' && $env.DEVOS_TELEGRAM_USER_ID) || 0)\n    }\n  }];\n} else {\n  return [];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [220, 500],
+      "position": [
+        220,
+        500
+      ],
       "id": "level_c",
       "name": "Level C - Pause"
     },
@@ -55,7 +67,10 @@
       },
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [440, 500],
+      "position": [
+        440,
+        500
+      ],
       "id": "request_approval",
       "name": "Request Approval",
       "credentials": {
@@ -71,7 +86,10 @@
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [440, 300],
+      "position": [
+        440,
+        300
+      ],
       "id": "ai_reasoning",
       "name": "AI Reasoning Service"
     }
@@ -80,9 +98,21 @@
     "Classify Output": {
       "main": [
         [
-          { "node": "Level A - Auto Continue", "type": "main", "index": 0 },
-          { "node": "Level B - AI Reasoning", "type": "main", "index": 0 },
-          { "node": "Level C - Pause", "type": "main", "index": 0 }
+          {
+            "node": "Level A - Auto Continue",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Level B - AI Reasoning",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Level C - Pause",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -94,14 +124,22 @@
     "Level B - AI Reasoning": {
       "main": [
         [
-          { "node": "AI Reasoning Service", "type": "main", "index": 0 }
+          {
+            "node": "AI Reasoning Service",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
     "Level C - Pause": {
       "main": [
         [
-          { "node": "Request Approval", "type": "main", "index": 0 }
+          {
+            "node": "Request Approval",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     }

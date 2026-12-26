@@ -1,1 +1,614 @@
-[{"updatedAt":"2026-07-13T22:34:07.509Z","createdAt":"2026-07-11T23:18:41.887Z","id":"7ws3LwhPxdaPMUZ6","name":"DevelopmentOS","description":null,"active":true,"isArchived":false,"nodes":[{"parameters":{"updates":["message"],"additionalFields":{}},"type":"n8n-nodes-base.telegramTrigger","typeVersion":1.3,"position":[384,416],"id":"425eb532-00ad-40e5-a29c-39538b7b8a54","name":"Telegram Trigger1","webhookId":"d29f8aea-eff9-4556-96e5-884172d312dd","credentials":{"telegramApi":{"id":"eCT5S1HJMjJYSOmv","name":"Telegram account"}}},{"parameters":{"jsCode":"// 1. Read incoming payload from your exact node name\nconst msg = $('Telegram Trigger1').item.json.message;\nconst allowedIds = [1980231019]; \n\n// 2. Strict Authentication Check\nif (!allowedIds.includes(msg.from.id)) {\n  return []; \n}\n\n// 3. Command Extraction Logic\nconst rawText = msg.text ? msg.text.trim() : \"\";\nconst spaceIndex = rawText.indexOf(\" \");\nlet command = rawText;\nlet args = \"\";\n\nif (spaceIndex !== -1) {\n  command = rawText.substring(0, spaceIndex);\n  args = rawText.substring(spaceIndex + 1);\n}\n\nconst timestampISO = new Date(msg.date * 1000).toISOString();\n\nreturn [{\n  json: {\n    meta: {\n      chat_id: msg.chat.id,\n      user_id: msg.from.id,\n      username: msg.from.username || \"Riz\",\n      message_id: msg.message_id,\n      timestamp: timestampISO\n    },\n    input: {\n      raw_text: rawText,\n      command: command,\n      arguments: args\n    }\n  }\n}];"},"type":"n8n-nodes-base.code","typeVersion":2,"position":[688,416],"id":"08476cdf-5b57-4a8d-b8c5-7d1a3b5bb288","name":"Authentication & Basic Parser"},{"parameters":{"jsCode":"// Get parsed details from the previous node\nconst incomingData = $('Authentication & Basic Parser').item.json;\n\n// Generate a random 6-digit Mission ID number (e.g., M-482910)\nconst randomId = Math.floor(100000 + Math.random() * 900000);\nconst missionId = `M-${randomId}`;\n\n// Standardized Mission Object Structure\nconst mission = {\n  mission_id: missionId,\n  command: incomingData.input.command,\n  arguments: incomingData.input.arguments,\n  project: \"DevelopmentOS\",\n  priority: [\"/build\", \"/deploy\"].includes(incomingData.input.command) ? \"High\" : \"Low\",\n  status: \"Running\",\n  created_at: incomingData.meta.timestamp,\n  chat_id: incomingData.meta.chat_id,\n  user: incomingData.meta.username\n};\n\nreturn [{ json: mission }];"},"type":"n8n-nodes-base.code","typeVersion":2,"position":[896,416],"id":"4dbebaf5-51cd-4df5-acdd-6096e5a0c66a","name":"Mission Builder"},{"parameters":{"dataTableId":{"__rl":true,"value":"XVKYMN5VnNeApT9O","mode":"list","cachedResultName":"missions","cachedResultUrl":"/projects/FXzRjGjx7Ts17iOt/datatables/XVKYMN5VnNeApT9O"},"columns":{"mappingMode":"autoMapInputData","value":{},"matchingColumns":["mission_id"],"schema":[{"id":"mission_id","displayName":"mission_id","required":false,"defaultMatch":false,"display":true,"type":"string","readOnly":false,"removed":false},{"id":"command","displayName":"command","required":false,"defaultMatch":false,"display":true,"type":"string","readOnly":false,"removed":false},{"id":"arguments","displayName":"arguments","required":false,"defaultMatch":false,"display":true,"type":"string","readOnly":false,"removed":false},{"id":"project","displayName":"project","required":false,"defaultMatch":false,"display":true,"type":"string","readOnly":false,"removed":false},{"id":"priority","displayName":"priority","required":false,"defaultMatch":false,"display":true,"type":"string","readOnly":false,"removed":false},{"id":"status","displayName":"status","required":false,"defaultMatch":false,"display":true,"type":"string","readOnly":false,"removed":false},{"id":"created_at","displayName":"created_at","required":false,"defaultMatch":false,"display":true,"type":"string","readOnly":false,"removed":false},{"id":"chat_id","displayName":"chat_id","required":false,"defaultMatch":false,"display":true,"type":"number","readOnly":false,"removed":false},{"id":"user","displayName":"user","required":false,"defaultMatch":false,"display":true,"type":"string","readOnly":false,"removed":false}],"attemptToConvertTypes":false,"convertFieldsToString":false},"options":{"optimizeBulk":false}},"type":"n8n-nodes-base.dataTable","typeVersion":1.1,"position":[1152,416],"id":"b0ad8460-b6c8-4396-b06c-62192930f58a","name":"Mission Registry"},{"parameters":{"rules":{"values":[{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"leftValue":"={{ $('Mission Builder').item.json.command }}","rightValue":"/start","operator":{"type":"string","operation":"equals"},"id":"ac9027b1-1d03-40ba-bc68-628064c09a2b"}],"combinator":"and"}},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"id":"fa8a5a50-fd05-4e1a-ba14-1238133ba476","leftValue":"={{ $('Mission Builder').item.json.command }}","rightValue":"/ping","operator":{"type":"string","operation":"equals","name":"filter.operator.equals"}}],"combinator":"and"}},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"id":"1fc9e88a-be42-44fd-ad22-4db378065caf","leftValue":"={{ $('Mission Builder').item.json.command }}","rightValue":"/help","operator":{"type":"string","operation":"equals","name":"filter.operator.equals"}}],"combinator":"and"}},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"id":"52f29f3f-ae1d-45be-ab90-48cb3ae9ac21","leftValue":"={{ $('Mission Builder').item.json.command }}","rightValue":"/status","operator":{"type":"string","operation":"equals","name":"filter.operator.equals"}}],"combinator":"and"}},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":3},"conditions":[{"id":"813f9585-898c-4693-bbff-764d271b0b9f","leftValue":"={{ $('Mission Builder').item.json.command }}","rightValue":"/time","operator":{"type":"string","operation":"equals","name":"filter.operator.equals"}}],"combinator":"and"}}]},"options":{}},"type":"n8n-nodes-base.switch","typeVersion":3.4,"position":[1376,368],"id":"e8dfa0ce-d4e3-4ccf-8e02-65efbe5368b9","name":"Switch"},{"parameters":{"assignments":{"assignments":[{"id":"53ed7a7c-3d77-4710-b5f1-7c238cafaf4b","name":"response","value":"🤖 Development OS\n\nStatus : Online\n\nMission Control Ready\n\nUse /help to view commands.","type":"string"}]},"options":{}},"type":"n8n-nodes-base.set","typeVersion":3.4,"position":[1680,64],"id":"f4416ea4-5fc1-4f34-9ddb-8f8ddb64f1a1","name":"/start"},{"parameters":{"assignments":{"assignments":[{"id":"bb75e137-56ad-458f-8f1b-bd84b434f514","name":"=response","value":"=🏓 Pong!\n\nDevelopmentOS is online.\n\nLatency: {{ Math.abs(new Date() - new Date($('Mission Builder').item.json.created_at)) }}ms\nStatus: Working ✔\n\n{{ \n  (() => {\n    const now = new Date();\n    const timeStr = now.toLocaleTimeString('en-US', { hour12: false, timeZone: 'Asia/Dhaka' });\n    const day = now.getDate();\n    const month = now.toLocaleString('en-US', { month: 'long', timeZone: 'Asia/Dhaka' });\n    const year = now.getFullYear();\n    const suffix = [\"th\", \"st\", \"nd\", \"rd\"][day % 10 > 3 || Math.floor(day % 100 / 10) === 1 ? 0 : day % 10];\n    \n    return `${timeStr} | ${day}${suffix} ${month}, ${year}`;\n  })()\n}}","type":"string"}]},"options":{}},"type":"n8n-nodes-base.set","typeVersion":3.4,"position":[1680,256],"id":"124ed283-2ce6-4eea-8a26-abed274f2396","name":"/ping"},{"parameters":{"assignments":{"assignments":[{"id":"67ae19ca-e9d1-4d2b-a643-c70d7b141f40","name":"response","value":"Available Commands\n\n/start\n/ping\n/status\n/help\n/time","type":"string"}]},"options":{}},"type":"n8n-nodes-base.set","typeVersion":3.4,"position":[1680,416],"id":"0279eefd-b69c-48fc-9e3a-135e91de24c2","name":"/help"},{"parameters":{"assignments":{"assignments":[{"id":"493e0cdd-c570-4602-9729-35e4d3c2f62a","name":"response","value":"Development OS Status\n\nMission Control : ✅\nTelegram : Connected\nn8n : Running\nAI Engine : Not Connected\nQueue : Disabled\nExecution : Disabled\nVersion : 0.1","type":"string"}]},"options":{}},"type":"n8n-nodes-base.set","typeVersion":3.4,"position":[1680,592],"id":"e0b02f88-f254-4390-b359-1db3f62c1e27","name":"/status"},{"parameters":{"assignments":{"assignments":[{"id":"958bc79d-43d1-4bae-a6b3-5e0d6858a4a6","name":"response","value":"=Current Server Time\n\n{{ \n  (() => {\n    const now = new Date();\n    \n    // Time component (24-hour format)\n    const timeStr = now.toLocaleTimeString('en-US', { hour12: false, timeZone: 'Asia/Dhaka' });\n    \n    // Date components\n    const day = now.getDate();\n    const month = now.toLocaleString('en-US', { month: 'long', timeZone: 'Asia/Dhaka' });\n    const year = now.getFullYear();\n    \n    // Calculate English suffix (1st, 2nd, 3rd, 4th...)\n    const suffix = [\"th\", \"st\", \"nd\", \"rd\"][day % 10 > 3 || Math.floor(day % 100 / 10) === 1 ? 0 : day % 10];\n    \n    return `${timeStr} | ${day}${suffix} ${month}, ${year}`;\n  })()\n}}","type":"string"}]},"options":{}},"type":"n8n-nodes-base.set","typeVersion":3.4,"position":[1680,800],"id":"7e643b32-b4ea-42c8-bae8-76fb1d45612f","name":"/time"},{"parameters":{"chatId":"={{ $('Telegram Trigger1').item.json.message.chat.id }}","text":"={{ $('Switch').item.json.response || $json.response }}","additionalFields":{}},"type":"n8n-nodes-base.telegram","typeVersion":1.2,"position":[2032,432],"id":"e59aa82e-39ab-4e77-bc1f-a4e5bb782727","name":"Send a text message","webhookId":"c60c4621-16a6-4938-9012-40143d1e1eef","credentials":{"telegramApi":{"id":"eCT5S1HJMjJYSOmv","name":"Telegram account"}}}],"connections":{"Telegram Trigger1":{"main":[[{"node":"Authentication & Basic Parser","type":"main","index":0}]]},"Authentication & Basic Parser":{"main":[[{"node":"Mission Builder","type":"main","index":0}]]},"Mission Builder":{"main":[[{"node":"Mission Registry","type":"main","index":0}]]},"Mission Registry":{"main":[[{"node":"Switch","type":"main","index":0}]]},"Switch":{"main":[[{"node":"/start","type":"main","index":0}],[{"node":"/ping","type":"main","index":0}],[{"node":"/help","type":"main","index":0}],[{"node":"/status","type":"main","index":0}],[{"node":"/time","type":"main","index":0}]]},"/time":{"main":[[{"node":"Send a text message","type":"main","index":0}]]},"/status":{"main":[[{"node":"Send a text message","type":"main","index":0}]]},"/help":{"main":[[{"node":"Send a text message","type":"main","index":0}]]},"/ping":{"main":[[{"node":"Send a text message","type":"main","index":0}]]},"/start":{"main":[[{"node":"Send a text message","type":"main","index":0}]]}},"settings":{"executionOrder":"v1","binaryMode":"separate","availableInMCP":true},"staticData":null,"meta":{"templateCredsSetupCompleted":true},"nodeGroups":[],"pinData":{},"versionId":"70e72f95-05ae-47bd-a94a-afcd5a75cb5f","activeVersionId":"70e72f95-05ae-47bd-a94a-afcd5a75cb5f","versionCounter":211,"triggerCount":1,"sourceWorkflowId":null,"tags":[],"shared":[{"updatedAt":"2026-07-11T23:18:42.165Z","createdAt":"2026-07-11T23:18:42.165Z","role":"workflow:owner","workflowId":"7ws3LwhPxdaPMUZ6","projectId":"FXzRjGjx7Ts17iOt","project":{"updatedAt":"2026-06-28T19:14:39.855Z","createdAt":"2026-06-28T19:12:22.055Z","id":"FXzRjGjx7Ts17iOt","name":"Rizvee Ahmed <rizveeahmed08@gmail.com>","type":"personal","icon":null,"description":null,"customTelemetryTags":[],"creatorId":"e4037a2e-6510-4660-b7ef-3a56d0f75235"}}],"versionMetadata":{"name":"DevOS V1","description":""}}]
+[
+  {
+    "updatedAt": "2026-07-13T22:34:07.509Z",
+    "createdAt": "2026-07-11T23:18:41.887Z",
+    "id": "7ws3LwhPxdaPMUZ6",
+    "name": "DevelopmentOS",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "parameters": {
+          "updates": [
+            "message"
+          ],
+          "additionalFields": {}
+        },
+        "type": "n8n-nodes-base.telegramTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          384,
+          416
+        ],
+        "id": "425eb532-00ad-40e5-a29c-39538b7b8a54",
+        "name": "Telegram Trigger1",
+        "webhookId": "d29f8aea-eff9-4556-96e5-884172d312dd",
+        "credentials": {
+          "telegramApi": {
+            "id": "eCT5S1HJMjJYSOmv",
+            "name": "Telegram account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "// 1. Read incoming payload from your exact node name\nconst msg = $('Telegram Trigger1').item.json.message;\nconst allowedIds = [Number((typeof $env !== 'undefined' && $env.DEVOS_TELEGRAM_USER_ID) || 0)].filter(Boolean); // Set DEVOS_TELEGRAM_USER_ID or run scripts/configure-workflows.js \n\n// 2. Strict Authentication Check\nif (!allowedIds.includes(msg.from.id)) {\n  return []; \n}\n\n// 3. Command Extraction Logic\nconst rawText = msg.text ? msg.text.trim() : \"\";\nconst spaceIndex = rawText.indexOf(\" \");\nlet command = rawText;\nlet args = \"\";\n\nif (spaceIndex !== -1) {\n  command = rawText.substring(0, spaceIndex);\n  args = rawText.substring(spaceIndex + 1);\n}\n\nconst timestampISO = new Date(msg.date * 1000).toISOString();\n\nreturn [{\n  json: {\n    meta: {\n      chat_id: msg.chat.id,\n      user_id: msg.from.id,\n      username: msg.from.username || \"Riz\",\n      message_id: msg.message_id,\n      timestamp: timestampISO\n    },\n    input: {\n      raw_text: rawText,\n      command: command,\n      arguments: args\n    }\n  }\n}];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          688,
+          416
+        ],
+        "id": "08476cdf-5b57-4a8d-b8c5-7d1a3b5bb288",
+        "name": "Authentication & Basic Parser"
+      },
+      {
+        "parameters": {
+          "jsCode": "// Get parsed details from the previous node\nconst incomingData = $('Authentication & Basic Parser').item.json;\n\n// Generate a random 6-digit Mission ID number (e.g., M-482910)\nconst randomId = Math.floor(100000 + Math.random() * 900000);\nconst missionId = `M-${randomId}`;\n\n// Standardized Mission Object Structure\nconst mission = {\n  mission_id: missionId,\n  command: incomingData.input.command,\n  arguments: incomingData.input.arguments,\n  project: \"DevelopmentOS\",\n  priority: [\"/build\", \"/deploy\"].includes(incomingData.input.command) ? \"High\" : \"Low\",\n  status: \"Running\",\n  created_at: incomingData.meta.timestamp,\n  chat_id: incomingData.meta.chat_id,\n  user: incomingData.meta.username\n};\n\nreturn [{ json: mission }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          896,
+          416
+        ],
+        "id": "4dbebaf5-51cd-4df5-acdd-6096e5a0c66a",
+        "name": "Mission Builder"
+      },
+      {
+        "parameters": {
+          "dataTableId": {
+            "__rl": true,
+            "value": "XVKYMN5VnNeApT9O",
+            "mode": "list",
+            "cachedResultName": "missions",
+            "cachedResultUrl": "/projects/FXzRjGjx7Ts17iOt/datatables/XVKYMN5VnNeApT9O"
+          },
+          "columns": {
+            "mappingMode": "autoMapInputData",
+            "value": {},
+            "matchingColumns": [
+              "mission_id"
+            ],
+            "schema": [
+              {
+                "id": "mission_id",
+                "displayName": "mission_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "command",
+                "displayName": "command",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "arguments",
+                "displayName": "arguments",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "project",
+                "displayName": "project",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "priority",
+                "displayName": "priority",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "status",
+                "displayName": "status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "created_at",
+                "displayName": "created_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "chat_id",
+                "displayName": "chat_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "number",
+                "readOnly": false,
+                "removed": false
+              },
+              {
+                "id": "user",
+                "displayName": "user",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "readOnly": false,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          },
+          "options": {
+            "optimizeBulk": false
+          }
+        },
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1152,
+          416
+        ],
+        "id": "b0ad8460-b6c8-4396-b06c-62192930f58a",
+        "name": "Mission Registry"
+      },
+      {
+        "parameters": {
+          "rules": {
+            "values": [
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/start",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      },
+                      "id": "ac9027b1-1d03-40ba-bc68-628064c09a2b"
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "fa8a5a50-fd05-4e1a-ba14-1238133ba476",
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/ping",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals",
+                        "name": "filter.operator.equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "1fc9e88a-be42-44fd-ad22-4db378065caf",
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/help",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals",
+                        "name": "filter.operator.equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "52f29f3f-ae1d-45be-ab90-48cb3ae9ac21",
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/status",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals",
+                        "name": "filter.operator.equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 3
+                  },
+                  "conditions": [
+                    {
+                      "id": "813f9585-898c-4693-bbff-764d271b0b9f",
+                      "leftValue": "={{ $('Mission Builder').item.json.command }}",
+                      "rightValue": "/time",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals",
+                        "name": "filter.operator.equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                }
+              }
+            ]
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.switch",
+        "typeVersion": 3.4,
+        "position": [
+          1376,
+          368
+        ],
+        "id": "e8dfa0ce-d4e3-4ccf-8e02-65efbe5368b9",
+        "name": "Switch"
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "53ed7a7c-3d77-4710-b5f1-7c238cafaf4b",
+                "name": "response",
+                "value": "🤖 Development OS\n\nStatus : Online\n\nMission Control Ready\n\nUse /help to view commands.",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1680,
+          64
+        ],
+        "id": "f4416ea4-5fc1-4f34-9ddb-8f8ddb64f1a1",
+        "name": "/start"
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "bb75e137-56ad-458f-8f1b-bd84b434f514",
+                "name": "=response",
+                "value": "=🏓 Pong!\n\nDevelopmentOS is online.\n\nLatency: {{ Math.abs(new Date() - new Date($('Mission Builder').item.json.created_at)) }}ms\nStatus: Working ✔\n\n{{ \n  (() => {\n    const now = new Date();\n    const timeStr = now.toLocaleTimeString('en-US', { hour12: false, timeZone: 'Asia/Dhaka' });\n    const day = now.getDate();\n    const month = now.toLocaleString('en-US', { month: 'long', timeZone: 'Asia/Dhaka' });\n    const year = now.getFullYear();\n    const suffix = [\"th\", \"st\", \"nd\", \"rd\"][day % 10 > 3 || Math.floor(day % 100 / 10) === 1 ? 0 : day % 10];\n    \n    return `${timeStr} | ${day}${suffix} ${month}, ${year}`;\n  })()\n}}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1680,
+          256
+        ],
+        "id": "124ed283-2ce6-4eea-8a26-abed274f2396",
+        "name": "/ping"
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "67ae19ca-e9d1-4d2b-a643-c70d7b141f40",
+                "name": "response",
+                "value": "Available Commands\n\n/start\n/ping\n/status\n/help\n/time",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1680,
+          416
+        ],
+        "id": "0279eefd-b69c-48fc-9e3a-135e91de24c2",
+        "name": "/help"
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "493e0cdd-c570-4602-9729-35e4d3c2f62a",
+                "name": "response",
+                "value": "Development OS Status\n\nMission Control : ✅\nTelegram : Connected\nn8n : Running\nAI Engine : Not Connected\nQueue : Disabled\nExecution : Disabled\nVersion : 0.1",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1680,
+          592
+        ],
+        "id": "e0b02f88-f254-4390-b359-1db3f62c1e27",
+        "name": "/status"
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "958bc79d-43d1-4bae-a6b3-5e0d6858a4a6",
+                "name": "response",
+                "value": "=Current Server Time\n\n{{ \n  (() => {\n    const now = new Date();\n    \n    // Time component (24-hour format)\n    const timeStr = now.toLocaleTimeString('en-US', { hour12: false, timeZone: 'Asia/Dhaka' });\n    \n    // Date components\n    const day = now.getDate();\n    const month = now.toLocaleString('en-US', { month: 'long', timeZone: 'Asia/Dhaka' });\n    const year = now.getFullYear();\n    \n    // Calculate English suffix (1st, 2nd, 3rd, 4th...)\n    const suffix = [\"th\", \"st\", \"nd\", \"rd\"][day % 10 > 3 || Math.floor(day % 100 / 10) === 1 ? 0 : day % 10];\n    \n    return `${timeStr} | ${day}${suffix} ${month}, ${year}`;\n  })()\n}}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1680,
+          800
+        ],
+        "id": "7e643b32-b4ea-42c8-bae8-76fb1d45612f",
+        "name": "/time"
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $('Telegram Trigger1').item.json.message.chat.id }}",
+          "text": "={{ $('Switch').item.json.response || $json.response }}",
+          "additionalFields": {}
+        },
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          2032,
+          432
+        ],
+        "id": "e59aa82e-39ab-4e77-bc1f-a4e5bb782727",
+        "name": "Send a text message",
+        "webhookId": "c60c4621-16a6-4938-9012-40143d1e1eef",
+        "credentials": {
+          "telegramApi": {
+            "id": "eCT5S1HJMjJYSOmv",
+            "name": "Telegram account"
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Telegram Trigger1": {
+        "main": [
+          [
+            {
+              "node": "Authentication & Basic Parser",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Authentication & Basic Parser": {
+        "main": [
+          [
+            {
+              "node": "Mission Builder",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Mission Builder": {
+        "main": [
+          [
+            {
+              "node": "Mission Registry",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Mission Registry": {
+        "main": [
+          [
+            {
+              "node": "Switch",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Switch": {
+        "main": [
+          [
+            {
+              "node": "/start",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "/ping",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "/help",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "/status",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "/time",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "/time": {
+        "main": [
+          [
+            {
+              "node": "Send a text message",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "/status": {
+        "main": [
+          [
+            {
+              "node": "Send a text message",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "/help": {
+        "main": [
+          [
+            {
+              "node": "Send a text message",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "/ping": {
+        "main": [
+          [
+            {
+              "node": "Send a text message",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "/start": {
+        "main": [
+          [
+            {
+              "node": "Send a text message",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "binaryMode": "separate",
+      "availableInMCP": true
+    },
+    "staticData": null,
+    "meta": {
+      "templateCredsSetupCompleted": true
+    },
+    "nodeGroups": [],
+    "pinData": {},
+    "versionId": "70e72f95-05ae-47bd-a94a-afcd5a75cb5f",
+    "activeVersionId": "70e72f95-05ae-47bd-a94a-afcd5a75cb5f",
+    "versionCounter": 211,
+    "triggerCount": 1,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "versionMetadata": {
+      "name": "DevOS V1",
+      "description": ""
+    }
+  }
+]

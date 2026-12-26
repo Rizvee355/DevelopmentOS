@@ -33,7 +33,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// 1. Read incoming payload from your exact node name\nconst msg = $('Telegram Trigger1').item.json.message;\nconst allowedIds = [1980231019]; \n\n// 2. Strict Authentication Check\nif (!allowedIds.includes(msg.from.id)) {\n  return []; \n}\n\n// 3. Command Extraction Logic\nconst rawText = msg.text ? msg.text.trim() : \"\";\nconst spaceIndex = rawText.indexOf(\" \");\nlet command = rawText;\nlet args = \"\";\n\nif (spaceIndex !== -1) {\n  command = rawText.substring(0, spaceIndex);\n  args = rawText.substring(spaceIndex + 1);\n}\n\nconst timestampISO = new Date(msg.date * 1000).toISOString();\n\nreturn [{\n  json: {\n    meta: {\n      chat_id: msg.chat.id,\n      user_id: msg.from.id,\n      username: msg.from.username || \"Riz\",\n      message_id: msg.message_id,\n      timestamp: timestampISO\n    },\n    input: {\n      raw_text: rawText,\n      command: command,\n      arguments: args\n    }\n  }\n}];"
+        "jsCode": "// 1. Read incoming payload from your exact node name\nconst msg = $('Telegram Trigger1').item.json.message;\nconst allowedIds = [Number((typeof $env !== 'undefined' && $env.DEVOS_TELEGRAM_USER_ID) || 0)].filter(Boolean); // Set DEVOS_TELEGRAM_USER_ID or run scripts/configure-workflows.js \n\n// 2. Strict Authentication Check\nif (!allowedIds.includes(msg.from.id)) {\n  return []; \n}\n\n// 3. Command Extraction Logic\nconst rawText = msg.text ? msg.text.trim() : \"\";\nconst spaceIndex = rawText.indexOf(\" \");\nlet command = rawText;\nlet args = \"\";\n\nif (spaceIndex !== -1) {\n  command = rawText.substring(0, spaceIndex);\n  args = rawText.substring(spaceIndex + 1);\n}\n\nconst timestampISO = new Date(msg.date * 1000).toISOString();\n\nreturn [{\n  json: {\n    meta: {\n      chat_id: msg.chat.id,\n      user_id: msg.from.id,\n      username: msg.from.username || \"Riz\",\n      message_id: msg.message_id,\n      timestamp: timestampISO\n    },\n    input: {\n      raw_text: rawText,\n      command: command,\n      arguments: args\n    }\n  }\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -63,8 +63,7 @@
           "__rl": true,
           "value": "2EOhTup2Imyr7hp3",
           "mode": "list",
-          "cachedResultName": "missions",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "missions"
         },
         "columns": {
           "mappingMode": "autoMapInputData",
@@ -707,8 +706,7 @@
           "__rl": true,
           "value": "2EOhTup2Imyr7hp3",
           "mode": "list",
-          "cachedResultName": "missions",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "missions"
         },
         "matchType": "anyCondition",
         "filters": {
@@ -772,8 +770,7 @@
           "__rl": true,
           "value": "2EOhTup2Imyr7hp3",
           "mode": "list",
-          "cachedResultName": "missions",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "missions"
         },
         "matchType": "anyCondition",
         "filters": {
@@ -870,8 +867,7 @@
           "__rl": true,
           "value": "2EOhTup2Imyr7hp3",
           "mode": "list",
-          "cachedResultName": "missions",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "missions"
         },
         "matchType": "anyCondition",
         "filters": {},
@@ -921,8 +917,7 @@
           "__rl": true,
           "value": "2EOhTup2Imyr7hp3",
           "mode": "list",
-          "cachedResultName": "missions",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "missions"
         },
         "matchType": "anyCondition",
         "filters": {},
@@ -998,8 +993,7 @@
           "__rl": true,
           "value": "wAN4Ngzg8RXb9ABM",
           "mode": "list",
-          "cachedResultName": "scheduled_jobs",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "scheduled_jobs"
         },
         "matchType": "anyCondition",
         "filters": {},
@@ -1048,8 +1042,7 @@
           "__rl": true,
           "value": "PQFt4UYuFbrXZamf",
           "mode": "list",
-          "cachedResultName": "ideas",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "ideas"
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -1156,8 +1149,7 @@
           "__rl": true,
           "value": "PQFt4UYuFbrXZamf",
           "mode": "list",
-          "cachedResultName": "ideas",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "ideas"
         },
         "matchType": "anyCondition",
         "filters": {},
@@ -1207,8 +1199,7 @@
           "__rl": true,
           "value": "2EOhTup2Imyr7hp3",
           "mode": "list",
-          "cachedResultName": "missions",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "missions"
         },
         "matchType": "anyCondition",
         "filters": {},
@@ -1244,8 +1235,7 @@
           "__rl": true,
           "value": "K053JYvfVxSc4Sh4",
           "mode": "list",
-          "cachedResultName": "checkpoints",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "checkpoints"
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -1352,8 +1342,7 @@
           "__rl": true,
           "value": "K053JYvfVxSc4Sh4",
           "mode": "list",
-          "cachedResultName": "checkpoints",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "checkpoints"
         },
         "matchType": "anyCondition",
         "filters": {},
@@ -2530,26 +2519,6 @@
   "triggerCount": 1,
   "sourceWorkflowId": null,
   "tags": [],
-  "shared": [
-    {
-      "updatedAt": "2026-07-15T05:52:14.966Z",
-      "createdAt": "2026-07-15T05:52:14.966Z",
-      "role": "workflow:owner",
-      "workflowId": "4X4WuF59NTK2rtqd",
-      "projectId": "5871NjOkq88dANw1",
-      "project": {
-        "updatedAt": "2026-07-15T06:15:12.314Z",
-        "createdAt": "2026-07-15T05:50:12.060Z",
-        "id": "5871NjOkq88dANw1",
-        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
-        "type": "personal",
-        "icon": null,
-        "description": null,
-        "customTelemetryTags": [],
-        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
-      }
-    }
-  ],
   "versionMetadata": {
     "name": null,
     "description": null

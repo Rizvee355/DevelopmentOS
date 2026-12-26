@@ -13,13 +13,14 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 
-const ROOT = 'D:\\AI\\AI-OS\\Products\\n8n Projects\\DevelopmentOS';
-const N8N_KEY = fs.readFileSync('D:\\n8n-native\\.n8n-api-key', 'utf8').trim();
-const AGENT_CONFIG = JSON.parse(fs.readFileSync(path.join(ROOT, 'execution\\host-agent\\config.json'), 'utf8'));
+const ROOT = __dirname;
+const N8N_KEY = process.env.N8N_API_KEY
+  || (process.env.N8N_API_KEY_FILE ? fs.readFileSync(process.env.N8N_API_KEY_FILE, 'utf8').trim() : '');
+const AGENT_CONFIG = JSON.parse(fs.readFileSync(process.env.HOST_AGENT_CONFIG || path.join(ROOT, 'execution', 'host-agent', 'config.json'), 'utf8'));
 const AGENT_TOKEN = AGENT_CONFIG.token;
 
-const N8N_BASE = 'http://127.0.0.1:5678/api/v1';
-const AGENT_BASE = 'http://127.0.0.1:7477';
+const N8N_BASE = (process.env.N8N_BASE_URL || 'http://127.0.0.1:5678').replace(/\/$/, '') + '/api/v1';
+const AGENT_BASE = (process.env.DEVOS_HOST_AGENT_URL || `http://127.0.0.1:${AGENT_CONFIG.port || 7477}`).replace(/\/$/, '');
 
 const QP_ID = '5tciQaZn57gBfGzT';
 const MAIN_ID = '4X4WuF59NTK2rtqd';

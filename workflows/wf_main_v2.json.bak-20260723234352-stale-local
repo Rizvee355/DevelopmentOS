@@ -24,7 +24,7 @@
       ],
       "id": "f0000000-0000-0000-0000-000000000001",
       "name": "Telegram Trigger1",
-      "webhookId": "ba4b7afc-784d-48ff-8c26-d4c960edd62a",
+      "webhookId": "REPLACE_WITH_FRESH_WEBHOOK_UUID",
       "credentials": {
         "telegramApi": {
           "id": "z3sPuhr2cXvsENuN",
@@ -34,7 +34,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Two payload shapes now:\n//   message        -> the user typed something\n//   callback_query -> the user tapped an inline button\n// A tap carries callback_data = \"/model <id>\", so it flows through the exact\n// same Switch route as the typed command. No separate routing.\nconst upd = $('Telegram Trigger1').item.json;\nconst allowedIds = [1980231019];\n\nconst cq   = upd.callback_query || null;\nconst msg  = cq ? cq.message : upd.message;\nconst from = cq ? cq.from : (upd.message ? upd.message.from : null);\n\n// Strict auth, and bail out safely on any shape we do not understand.\nif (!from || !msg || !allowedIds.includes(from.id)) {\n  return [];\n}\n\nconst rawText = cq\n  ? String(cq.data || '').trim()\n  : (msg.text ? msg.text.trim() : '');\n\nconst spaceIndex = rawText.indexOf(' ');\nconst command = spaceIndex !== -1 ? rawText.substring(0, spaceIndex) : rawText;\nconst args    = spaceIndex !== -1 ? rawText.substring(spaceIndex + 1) : '';\n\nconst dateSec = (cq ? (cq.message && cq.message.date) : msg.date) || Math.floor(Date.now() / 1000);\n\nreturn [{\n  json: {\n    meta: {\n      chat_id: msg.chat.id,\n      user_id: from.id,\n      username: from.username || 'Riz',\n      message_id: msg.message_id,\n      timestamp: new Date(dateSec * 1000).toISOString(),\n      is_callback: !!cq,\n      callback_query_id: cq ? cq.id : ''\n    },\n    input: { raw_text: rawText, command: command, arguments: args }\n  }\n}];"
+        "jsCode": "// Two payload shapes now:\n//   message        -> the user typed something\n//   callback_query -> the user tapped an inline button\n// A tap carries callback_data = \"/model <id>\", so it flows through the exact\n// same Switch route as the typed command. No separate routing.\nconst upd = $('Telegram Trigger1').item.json;\nconst allowedIds = [0];\n\nconst cq   = upd.callback_query || null;\nconst msg  = cq ? cq.message : upd.message;\nconst from = cq ? cq.from : (upd.message ? upd.message.from : null);\n\n// Strict auth, and bail out safely on any shape we do not understand.\nif (!from || !msg || !allowedIds.includes(from.id)) {\n  return [];\n}\n\nconst rawText = cq\n  ? String(cq.data || '').trim()\n  : (msg.text ? msg.text.trim() : '');\n\nconst spaceIndex = rawText.indexOf(' ');\nconst command = spaceIndex !== -1 ? rawText.substring(0, spaceIndex) : rawText;\nconst args    = spaceIndex !== -1 ? rawText.substring(spaceIndex + 1) : '';\n\nconst dateSec = (cq ? (cq.message && cq.message.date) : msg.date) || Math.floor(Date.now() / 1000);\n\nreturn [{\n  json: {\n    meta: {\n      chat_id: msg.chat.id,\n      user_id: from.id,\n      username: from.username || 'Riz',\n      message_id: msg.message_id,\n      timestamp: new Date(dateSec * 1000).toISOString(),\n      is_callback: !!cq,\n      callback_query_id: cq ? cq.id : ''\n    },\n    input: { raw_text: rawText, command: command, arguments: args }\n  }\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -3719,26 +3719,6 @@
   "triggerCount": 1,
   "sourceWorkflowId": null,
   "tags": [],
-  "shared": [
-    {
-      "updatedAt": "2026-07-15T05:52:14.966Z",
-      "createdAt": "2026-07-15T05:52:14.966Z",
-      "role": "workflow:owner",
-      "workflowId": "4X4WuF59NTK2rtqd",
-      "projectId": "5871NjOkq88dANw1",
-      "project": {
-        "updatedAt": "2026-07-15T06:15:12.314Z",
-        "createdAt": "2026-07-15T05:50:12.060Z",
-        "id": "5871NjOkq88dANw1",
-        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
-        "type": "personal",
-        "icon": null,
-        "description": null,
-        "customTelemetryTags": [],
-        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
-      }
-    }
-  ],
   "versionMetadata": {
     "name": null,
     "description": null

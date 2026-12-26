@@ -158,26 +158,6 @@
   "triggerCount": 0,
   "sourceWorkflowId": null,
   "tags": [],
-  "shared": [
-    {
-      "updatedAt": "2026-07-15T11:21:47.283Z",
-      "createdAt": "2026-07-15T11:21:47.283Z",
-      "role": "workflow:owner",
-      "workflowId": "aiReasoningSvc001",
-      "projectId": "5871NjOkq88dANw1",
-      "project": {
-        "updatedAt": "2026-07-15T06:15:12.314Z",
-        "createdAt": "2026-07-15T05:50:12.060Z",
-        "id": "5871NjOkq88dANw1",
-        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
-        "type": "personal",
-        "icon": null,
-        "description": null,
-        "customTelemetryTags": [],
-        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
-      }
-    }
-  ],
   "versionMetadata": {
     "name": null,
     "description": null

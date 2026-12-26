@@ -29,9 +29,9 @@ run **natively via npm** instead of in a container.
 - **ngrok**: native binary downloaded to `D:\NodeJS\ngrok\ngrok.exe`,
   authtoken already configured (`ngrok config add-authtoken ...` already
   run — check `C:\Users\HP\AppData\Local\ngrok\ngrok.yml`). The static
-  domain from the old Docker setup is `lint-recovery-daringly.ngrok-free.dev`
+  domain from the old Docker setup is `<your-domain>.ngrok-free.dev`
   — reuse it so the Telegram webhook URL doesn't need to change. Start with:
-  `D:\NodeJS\ngrok\ngrok.exe http --url=lint-recovery-daringly.ngrok-free.dev 5678`
+  `D:\NodeJS\ngrok\ngrok.exe http --url=<your-domain>.ngrok-free.dev 5678`
   (not yet started — do this once n8n itself is confirmed running).
 - **9router** (the user's own local model router, separate tool, port
   20128) — already running, the user manages this themselves. Cline is
@@ -121,7 +121,7 @@ install itself being impossible.**
 1. Start it with this exact env (matches the old Docker config, keeps the
    same webhook URL):
    ```
-   N8N_USER_FOLDER=D:\n8n-native\data N8N_HOST=localhost N8N_PORT=5678 N8N_PROTOCOL=http N8N_SECURE_COOKIE=false WEBHOOK_URL=https://lint-recovery-daringly.ngrok-free.dev/ GENERIC_TIMEZONE=UTC n8n start
+   N8N_USER_FOLDER=D:\n8n-native\data N8N_HOST=localhost N8N_PORT=5678 N8N_PROTOCOL=http N8N_SECURE_COOKIE=false WEBHOOK_URL=https://<your-domain>.ngrok-free.dev/ GENERIC_TIMEZONE=UTC n8n start
    ```
 2. Start ngrok (see above) pointing at port 5678 with the same static domain.
 3. In the n8n UI, recreate credentials (none of these survive — fresh instance):

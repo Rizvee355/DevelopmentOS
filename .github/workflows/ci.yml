@@ -1,0 +1,37 @@
+name: CI Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate configuration & canonical workflows
+        run: node scripts/validate-config.js
+
+      - name: Dry-run n8n bootstrap script
+        run: node scripts/bootstrap-n8n.js --dry-run
+
+      - name: Run full clean-environment test suite
+        run: node tests/run-all.js

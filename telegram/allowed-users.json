@@ -1,3 +1,4 @@
 {
-  "allowed_ids": [1980231019]
+  "allowed_ids": [],
+  "_comment": "Reference only. Replace with your numeric Telegram user ID or run scripts/configure-workflows.js."
 }

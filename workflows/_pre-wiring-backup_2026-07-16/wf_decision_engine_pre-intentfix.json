@@ -70,7 +70,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"C\") {\n  const snippet = String(decision.original_output || '').slice(0, 300);\n  return [{\n    json: {\n      action: \"pause\",\n      mission_id: decision.mission_id,\n      reason: decision.reason,\n      chat_id: 1980231019,\n      message: `APPROVAL REQUIRED\\n\\nMission: ${decision.mission_id}\\nReason: ${decision.reason}\\n\\nOutput:\\n${snippet}\\n\\nThis will not run until you approve.`\n    }\n  }];\n} else {\n  return [];\n}"
+        "jsCode": "const decision = $input.first().json;\n\nif (decision.decision_level === \"C\") {\n  const snippet = String(decision.original_output || '').slice(0, 300);\n  return [{\n    json: {\n      action: \"pause\",\n      mission_id: decision.mission_id,\n      reason: decision.reason,\n      chat_id: Number((typeof $env !== 'undefined' && $env.DEVOS_TELEGRAM_USER_ID) || 0),\n      message: `APPROVAL REQUIRED\\n\\nMission: ${decision.mission_id}\\nReason: ${decision.reason}\\n\\nOutput:\\n${snippet}\\n\\nThis will not run until you approve.`\n    }\n  }];\n} else {\n  return [];\n}"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

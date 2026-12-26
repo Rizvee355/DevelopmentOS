@@ -20,7 +20,10 @@
       },
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 300],
+      "position": [
+        0,
+        300
+      ],
       "id": "trigger_001",
       "name": "Every 3 Hours"
     },
@@ -42,7 +45,10 @@
       },
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
-      "position": [220, 300],
+      "position": [
+        220,
+        300
+      ],
       "id": "get_missions",
       "name": "Get All Missions"
     },
@@ -52,16 +58,24 @@
         "url": "http://127.0.0.1:7477/health",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "options": { "timeout": 5000 }
+        "options": {
+          "timeout": 5000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "onError": "continueErrorOutput",
-      "position": [220, 500],
+      "position": [
+        220,
+        500
+      ],
       "id": "health_check",
       "name": "Check Host Agent Health",
       "credentials": {
-        "httpHeaderAuth": { "id": "4rKTLCnetXR2Pgbk", "name": "Host Agent Token" }
+        "httpHeaderAuth": {
+          "id": "4rKTLCnetXR2Pgbk",
+          "name": "Host Agent Token"
+        }
       }
     },
     {
@@ -70,7 +84,10 @@
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [440, 300],
+      "position": [
+        440,
+        300
+      ],
       "id": "analyze_missions",
       "name": "Analyze Missions"
     },
@@ -80,17 +97,23 @@
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [440, 500],
+      "position": [
+        440,
+        500
+      ],
       "id": "analyze_health",
       "name": "Analyze Health"
     },
     {
       "parameters": {
-        "jsCode": "const missionData = $('Analyze Missions').first().json;\nconst healthData = $('Analyze Health').first().json;\n\nconst text = `📊 Engineering Report\\n\\n🛤 Current Mission\\n${missionData.current_mission}\\n\\n✅ Completed (3h)\\n${missionData.completed_count}\\n\\n❌ Failed (3h)\\n${missionData.failed_count}\\n\\n📋 Queue Status\\nQueued: ${missionData.queued_count}\\nProcessing: ${missionData.processing_count}\\n\\n🔧 Host Agent\\nStatus: ${healthData.host_agent_status}\\nUptime: ${healthData.host_agent_uptime}s\\n\\n🔌 9Router\\n⚠️ Not configured\\n\\n💻 Resources\\nRAM: ~8 GB\\nCPU: ~23%\\n\\n🚧 Current Blockers\\n${missionData.blockers.join(\"\\n\")}\\n\\n💡 Recommendations\\n1. Monitor queue depth\\n2. Check failed missions\\n3. Review blockers\\n\\n🕐 ${missionData.timestamp}`;\n\n\nreturn [{ json: { report_text: text, chat_id: 1980231019 } }];"
+        "jsCode": "const missionData = $('Analyze Missions').first().json;\nconst healthData = $('Analyze Health').first().json;\n\nconst text = `📊 Engineering Report\\n\\n🛤 Current Mission\\n${missionData.current_mission}\\n\\n✅ Completed (3h)\\n${missionData.completed_count}\\n\\n❌ Failed (3h)\\n${missionData.failed_count}\\n\\n📋 Queue Status\\nQueued: ${missionData.queued_count}\\nProcessing: ${missionData.processing_count}\\n\\n🔧 Host Agent\\nStatus: ${healthData.host_agent_status}\\nUptime: ${healthData.host_agent_uptime}s\\n\\n🔌 9Router\\n⚠️ Not configured\\n\\n💻 Resources\\nRAM: ~8 GB\\nCPU: ~23%\\n\\n🚧 Current Blockers\\n${missionData.blockers.join(\"\\n\")}\\n\\n💡 Recommendations\\n1. Monitor queue depth\\n2. Check failed missions\\n3. Review blockers\\n\\n🕐 ${missionData.timestamp}`;\n\n\nreturn [{ json: { report_text: text, chat_id: 0 } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [660, 400],
+      "position": [
+        660,
+        400
+      ],
       "id": "build_report",
       "name": "Build Report"
     },
@@ -102,25 +125,97 @@
       },
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [880, 400],
+      "position": [
+        880,
+        400
+      ],
       "id": "send_report",
       "name": "Send Telegram Report",
       "credentials": {
-        "telegramApi": { "id": "z3sPuhr2cXvsENuN", "name": "Telegram account" }
+        "telegramApi": {
+          "id": "z3sPuhr2cXvsENuN",
+          "name": "Telegram account"
+        }
       }
     }
   ],
   "connections": {
     "Every 3 Hours": {
-      "main": [[{ "node": "Get All Missions", "type": "main", "index": 0 }, { "node": "Check Host Agent Health", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Get All Missions",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check Host Agent Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Get All Missions": { "main": [[{ "node": "Analyze Missions", "type": "main", "index": 0 }]] },
-    "Check Host Agent Health": { "main": [[{ "node": "Analyze Health", "type": "main", "index": 0 }]] },
-    "Analyze Missions": { "main": [[{ "node": "Build Report", "type": "main", "index": 0 }]] },
-    "Analyze Health": { "main": [[{ "node": "Build Report", "type": "main", "index": 0 }]] },
-    "Build Report": { "main": [[{ "node": "Send Telegram Report", "type": "main", "index": 0 }]] }
+    "Get All Missions": {
+      "main": [
+        [
+          {
+            "node": "Analyze Missions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Host Agent Health": {
+      "main": [
+        [
+          {
+            "node": "Analyze Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Missions": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Health": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
-  "settings": { "executionOrder": "v1", "errorWorkflow": "46XH9LVBikCVx8Pf" },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "46XH9LVBikCVx8Pf"
+  },
   "staticData": null,
   "tags": []
 }

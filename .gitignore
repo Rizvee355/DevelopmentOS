@@ -1,45 +1,43 @@
-# DevelopmentOS — version control scope
+# DevelopmentOS — Git Ignore Rules
 #
-# This repository is the CONTROL PLANE: n8n workflow definitions, the Host
-# Agent, and the docs describing them. It is deliberately NOT the runtime.
-# The n8n runtime and its canonical database live separately at D:\n8n-native
-# and are not tracked here.
-#
-# Its purpose is tamper detection on components that execute code on this
-# machine. Keep it clean.
+# Keep secrets, local runtime state, personal configs, generated configured
+# workflows, and historical operational backups out of version control.
 
-# ─── Secrets — never commit ──────────────────────────────────────────────
-# Unlabelled credential, 53 bytes. Distinct from the Host Agent and Telegram
-# tokens (hash-compared 2026-09-01); still unidentified.
+# ─── Secrets & Local Credentials — NEVER commit ─────────────────────────
+.env
+.env.*
+!.env.example
 _secret.txt
+*.key
+*.pem
+**/credentials.json
 
-# Host Agent bearer token — authorises arbitrary code execution on this host.
-# Commit config.example.json instead; see the note at the bottom of this file.
+# Host Agent local config (holds bearer token & machine paths).
+# Use execution/host-agent/config.example.json as your starting template.
 execution/host-agent/config.json
 execution/host-agent/config.json.bak-*
 launch-profiles.json.bak-*
 
-# n8n DB exports: plaintext Telegram + Host Agent credentials in
-# credentials.json (4 identical copies), AES blobs in the .jsonl files.
+# Operator-specific Telegram allowlist (use telegram/allowed-users.example.json)
+telegram/allowed-users.json
+
+# Generated per-user configured workflows (contains your Telegram ID & table IDs)
+workflows/configured/
+
+# n8n database exports & runtime backups
 migration-exports/
+backups/
+archive/
 
-# n8n runtime backups: an `encryptionKey` file sitting next to the
-# database.sqlite it decrypts. Two such directories were deleted 2026-09-01;
-# this rule stops the pattern coming back.
-backups/n8n-native_*/
-
-# Belt-and-braces — catches credentials.json wherever it reappears.
-**/credentials.json
-*.key
-*.pem
-.env
-.env.*
-
-# ─── Runtime scratch at the repo root ────────────────────────────────────
-# Debug dumps and one-off probes from live troubleshooting. NOT the canonical
-# workflows — those live in workflows/. Note this does not match
-# wf_main_live.json / wf_main_v2.json, which are the current 168-node export
-# and ARE tracked.
+# ─── Historical / Local Backups & Scratch Files ─────────────────────────
+*.bak-*
+*.live-backup-*
+workflows/_pre-wiring-backup_*/
+workflows/wf_execution_manager.json
+wf_main_live.json
+wf_main_v2.json
+poll_fire.sh
+poll_result.txt
 _*.json
 _fb_probe/
 _sched_test/
@@ -52,34 +50,26 @@ sched_*.json
 missions_all.json
 wf_err_live.json
 wf_verify.json
-poll_result.txt
+_D06-STATUS.md
+_D06-REPORT.md
+_SHOOT-REPORT.md
 
-# ─── Logs and mutable runtime state ──────────────────────────────────────
+# ─── Logs & Mutable Runtime State ───────────────────────────────────────
 *.log
 logs/*
 !logs/README.md
 execution/host-agent/logs/
 execution/host-agent/runner-stats.json
+execution/host-agent/state/
 
-# ─── Session / tooling state ─────────────────────────────────────────────
+# ─── Tooling / Languages / OS ───────────────────────────────────────────
 .remember/
-
-# ─── Node ────────────────────────────────────────────────────────────────
 node_modules/
 npm-debug.log*
-
-# ─── OS ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
 Thumbs.db
 desktop.ini
 .DS_Store
-
-# ─── D-06 working state (not history) ───────────────────────────
-_D06-STATUS.md
-_D06-REPORT.md
-_SHOOT-REPORT.md
-
-# ─── Note for a fresh clone ──────────────────────────────────────────────
-# config.json is absent after cloning. agent.js:75 reads it at module load
-# with no try/catch, so the Host Agent EXITS rather than starting without
-# authentication. This is fail-closed and intentional. Copy
-# config.example.json to config.json and supply a real token to run it.

@@ -217,9 +217,13 @@ longer than its own database ping timeout → it crashes → the WAL survives �
 n8n needs **~60–90 s after start** before Telegram works (workflow activation).
 `/healthz` returns 200 *long before* workflows are active — that is not "ready".
 
-**Auto-start:** scheduled tasks `DevOS-n8n` / `DevOS-ngrok` exist but are **Disabled**
-(user prefers manual). Re-enable: `Enable-ScheduledTask -TaskName DevOS-n8n,DevOS-ngrok`.
-The Host Agent has no task at all — only `start-devos.ps1` starts it.
+**Auto-start (changed 2026-09-26, operator-approved):** scheduled tasks `DevOS-n8n` / `DevOS-ngrok`
+are **Enabled** (logon trigger for LOVE\HP, existing configuration unchanged). At login they run
+`run-n8n-hidden.vbs` / `run-ngrok-hidden.vbs` -> `start-n8n.ps1` / `start-ngrok.ps1` (both refuse a second
+instance). The Host Agent still has no task of its own: once n8n is listening, `DevOS-HostAgent-Watchdog`
+(every 5 min) relaunches it, so the full stack is up ~5–10 min after login. Verified 2026-09-26 23:37–23:48Z
+via Start-ScheduledTask after a controlled stop; re-triggering all three tasks created no duplicates.
+Disable again (one name per call): `Disable-ScheduledTask -TaskName DevOS-n8n; Disable-ScheduledTask -TaskName DevOS-ngrok`.
 
 ---
 
@@ -233,7 +237,7 @@ The Host Agent has no task at all — only `start-devos.ps1` starts it.
 | **n8n version** | 2.30.4, npm global at `D:\NodeJS\npm-global` |
 | **Logs** | `D:\n8n-native\logs\n8n.log` — **timestamps are UTC** (local = UTC+6) |
 | **ngrok** | `D:\NodeJS\ngrok\ngrok.exe`, token in `%LOCALAPPDATA%\ngrok\ngrok.yml` |
-| **Public URL** | `https://lint-recovery-daringly.ngrok-free.dev` (reserved, stable) |
+| **Public URL** | `https://<your-domain>.ngrok-free.dev` (reserved, stable) |
 | **Host Agent** | `DevelopmentOS\execution\host-agent\agent.js`, port 7477, token in its `config.json` |
 | **Python** | `D:\Python\python.exe` (has sqlite3 built in; no sqlite3.exe on this box) |
 
@@ -346,7 +350,7 @@ time, and are **empty for local runners** rather than filled with a misleading v
 ### Telegram
 - **webhookId:** `ba4b7afc-784d-48ff-8c26-d4c960edd62a` (was `d5c7bbda-…` — see §6)
 - Trigger `updates`: `["message", "callback_query"]`
-- Authorised user ID: `1980231019` (hardcoded in `Authentication & Basic Parser`)
+- Authorised user ID: `<YOUR_TELEGRAM_USER_ID>` (hardcoded in `Authentication & Basic Parser`)
 - **36 command routes** (34 + `/profiles`/`/profile` added 2026-07-23; all documented in
   `/help`; `Unknown Command` is the Switch fallback — confirmed already unwired/orphaned in
   the live workflow even before this change, not a regression):
@@ -586,7 +590,7 @@ Get-NetTCPConnection -State Listen -LocalPort 5678,4040,7477 -ErrorAction Silent
 
 # health
 Invoke-WebRequest http://localhost:5678/healthz -UseBasicParsing
-Invoke-WebRequest https://lint-recovery-daringly.ngrok-free.dev/healthz -UseBasicParsing -Headers @{'ngrok-skip-browser-warning'='1'}
+Invoke-WebRequest https://<your-domain>.ngrok-free.dev/healthz -UseBasicParsing -Headers @{'ngrok-skip-browser-warning'='1'}
 
 # host agent (token from execution\host-agent\config.json)
 $tok = (Get-Content 'D:\AI\AI-OS\Products\n8n Projects\DevelopmentOS\execution\host-agent\config.json' -Raw | ConvertFrom-Json).token

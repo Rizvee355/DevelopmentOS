@@ -1,5 +1,52 @@
 # DevelopmentOS — Build Log
 
+## 2026-12-26 — v0.5.0: Open-Source Public Release Readiness
+
+Transforms DevelopmentOS from a personal operational control plane into a sanitized, documented, reproducible open-source project under the Apache-2.0 license.
+
+### Security & Sanitization
+- Audited all tracked files and all 21 historical commits: zero API keys, bot tokens, private keys, or bearer tokens were exposed.
+- Stripped n8n personal export metadata (`shared`, `activeVersion`, personal email/creator IDs) and replaced personal Telegram user IDs, personal webhook UUIDs, and personal ngrok domains with fail-closed placeholders (`$env.DEVOS_TELEGRAM_USER_ID` / `0`) across all tracked workflow JSONs and docs.
+- Added `SECURITY.md` documenting exact enforced controls and honest security boundaries (including `allowedRoot` cwd-only vs OS filesystem sandbox).
+- Hardened `workflows/wf_decision_engine.json` (`Classify Output`) so `git:reset --hard` and `git:clean -f` (colon prefix syntax) trigger Level C approval alongside space-separated `git reset --hard`.
+
+### Open-Source Tooling & Reproducibility
+- Added `LICENSE` (Apache-2.0), `.env.example`, `package.json` (zero runtime dependencies), `docker-compose.yml` (optional n8n container), `CONTRIBUTING.md`, GitHub issue templates, and `.github/workflows/ci.yml` (Windows + Ubuntu matrix).
+- Added portable setup & verification scripts:
+  - `scripts/validate-config.js` (`npm run validate`) — preflight config & workflow validator.
+  - `scripts/configure-workflows.js` (`npm run configure`) — injects user Telegram ID, fresh webhook UUID, Host Agent URL, and Data Table IDs into `workflows/configured/`.
+  - `scripts/bootstrap-n8n.js` (`npm run bootstrap`) — idempotently creates all 15 n8n Data Tables, seeds starter registries, configures workflows, and optionally imports via n8n Public API.
+- Made `execution/host-agent/agent.js` support `HOST_AGENT_CONFIG` and `DEVOS_AGY_CLI` / `LOCALAPPDATA` resolution, updated `watchdog.ps1` to use `$PSScriptRoot`, and sanitized `config.example.json` + verification scripts.
+
+### Documentation & Showcase
+- Created comprehensive root `README.md` with honest 3-tier implementation status, audience positioning, architecture diagram, and quick start.
+- Created `docs/SETUP-GUIDE.md` (beginner credential guide for AI API keys, BotFather Telegram bots, n8n, ngrok/alternatives, and exact env var reference).
+- Created `docs/PROVIDER-MODEL-REGISTRY.md` (plain-English guide to Provider Registry, Model Registry, Execution Profiles, Launch Profiles, and free OpenRouter + Ollama setup).
+- Created `docs/ARCHITECTURE.md` (file map, Host Agent HTTP API, extension guides, and Linux/macOS adaptation notes).
+- Updated showcase website (`https://assistant.dev-os.tech/`) to align with the open-source release, add GitHub/docs links and SEO metadata, and fix responsive/navigation bugs.
+
+### Verification
+- Added clean-environment test suite `tests/run-all.js` (`npm test` — 86 checks: workflow integrity/hygiene, fail-closed Telegram auth, Decision Engine Levels A/B/C, Execution Profile routing, worker lifecycle, exec-log safety, and isolated Host Agent integration with mock credentials).
+
+---
+
+## 2026-09-26 — Host Agent: exec-log file-name hardening (commit d13f134)
+
+Found live while the Content Automation (CA) runner integration was dispatching to `/execute`:
+a mission id containing `:` (`CA:CAJ-OPS-MUHHGODD:2`) made the per-execution log path an
+invalid Windows file name. `fs.createWriteStream` reports that asynchronously as an `'error'`
+event that the surrounding try/catch cannot see; with no listener the whole agent process
+exited (watchdog relaunched it). A mission id containing `..\` could also have written
+outside `logs/`.
+- `execLogName()` maps the logical mission id to a filesystem-safe name (Windows-reserved and
+  control characters, trailing dots/spaces, device names, 120-char bound). The logical id in
+  `ACTIVE`, `agent.log` and responses is unchanged.
+- `openExecLog()` attaches an `'error'` listener: losing an exec log can never take the agent down.
+- `execution/host-agent/test_exec_log_name.js`: 27 offline + 11 live (`--live`) checks, 38/38.
+- Verified: watchdog relaunch after stopping only the agent (relaunched 22:35:24Z, listening
+  22:35:56Z). Note: the watchdog logs a false "Relaunch FAILED" because it re-checks `/health`
+  after 5 s while the agent needs ~30 s to bind (pre-existing; not changed).
+
 ## 2026-07-25 — v0.4: Automatic Fallback, Approval/Scheduler Fixes, Operational Audit, Stabilization Pass
 
 Three consecutive missions in one session, each building on the previous one's findings.

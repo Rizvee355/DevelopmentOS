@@ -1,0 +1,38 @@
+{
+  "name": "developmentos",
+  "version": "0.5.0",
+  "description": "Self-hosted AI-assisted development workflow environment powered by n8n, a zero-dependency Host Execution Agent, Launch Profiles, and Telegram control.",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Rizvee355/DevelopmentOS.git"
+  },
+  "homepage": "https://assistant.dev-os.tech/",
+  "bugs": {
+    "url": "https://github.com/Rizvee355/DevelopmentOS/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "agent": "node execution/host-agent/agent.js",
+    "validate": "node scripts/validate-config.js",
+    "configure": "node scripts/configure-workflows.js",
+    "bootstrap": "node scripts/bootstrap-n8n.js",
+    "test": "node tests/run-all.js",
+    "test:unit": "node tests/run-all.js --unit-only"
+  },
+  "keywords": [
+    "ai-development",
+    "n8n",
+    "telegram-bot",
+    "llm-workflow",
+    "claude-code",
+    "codex",
+    "openrouter",
+    "ollama",
+    "self-hosted",
+    "vibe-coding"
+  ]
+}
