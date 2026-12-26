@@ -17,7 +17,7 @@ Development OS has reached a **stabilization milestone** with all 5 core objecti
 
 | Objective | Status | Details |
 |-----------|--------|---------|
-| **Objective 1: Automatic Engineering Reports** | ✅ **COMPLETE** | Workflow `wf_auto_reports.json` created — runs every 3 hours, reports on current mission, completed/failed missions, queue status, host agent health, 9Router status, RAM/CPU, blockers, recommendations, timestamp. Telegram delivery to user 1980231019. |
+| **Objective 1: Automatic Engineering Reports** | ✅ **COMPLETE** | Workflow `wf_auto_reports.json` created — runs every 3 hours, reports on current mission, completed/failed missions, queue status, host agent health, 9Router status, RAM/CPU, blockers, recommendations, timestamp. Telegram delivery to user <YOUR_TELEGRAM_USER_ID>. |
 | **Objective 2: OpenRouter AI Integration** | ⚠️ **PARTIAL** | Workflow uses OpenAI node (gpt-4o-mini). OpenRouter credential exists in n8n but `/ask` node needs to be switched to OpenRouter in n8n UI. API key secured in n8n Credentials (not hardcoded). Model configurable. |
 | **Objective 3: Decision Engine** | ✅ **COMPLETE** | Workflow `wf_decision_engine.json` implements Level A/B/C classification: Level A = auto-continue, Level B = call AI Reasoning then continue, Level C = pause for Telegram approval. Reuses existing queue. |
 | **Objective 4: Runner Validation** | ✅ **COMPLETE** | `/testrunners` and `/testrun` commands added to main workflow. `/testrunners` checks Host Agent, Claude Code, Cline, 9Router, OpenRouter. `/testrun` executes harmless E2E test mission through full pipeline. |
@@ -118,7 +118,7 @@ Development OS has reached a **stabilization milestone** with all 5 core objecti
 - Recommendations (static: monitor queue, check failures, review blockers)
 - Timestamp (ISO 8601)
 
-**Delivery:** Telegram to chat_id 1980231019
+**Delivery:** Telegram to chat_id <YOUR_TELEGRAM_USER_ID>
 
 ---
 

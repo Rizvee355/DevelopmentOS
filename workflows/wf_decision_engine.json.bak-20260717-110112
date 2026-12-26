@@ -76,7 +76,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const d = $input.first().json;\n\nif (d.decision_level === \"C\") {\n  const snippet = String(d.original_output || '').slice(0, 200);\n  const lines = [\n    'APPROVAL REQUIRED',\n    '',\n    `Mission: ${d.mission_id}`,\n    `Will run: ${d.intent || '(none)'}`,\n    `Reason: ${d.reason}`,\n  ];\n  if (snippet) { lines.push('', 'Output so far:', snippet); }\n  lines.push('', 'This will NOT run until you approve.');\n  return [{ json: {\n    action: \"pause\",\n    mission_id: d.mission_id,\n    reason: d.reason,\n    chat_id: 1980231019,\n    message: lines.join('\\n')\n  }}];\n} else {\n  return [];\n}"
+        "jsCode": "const d = $input.first().json;\n\nif (d.decision_level === \"C\") {\n  const snippet = String(d.original_output || '').slice(0, 200);\n  const lines = [\n    'APPROVAL REQUIRED',\n    '',\n    `Mission: ${d.mission_id}`,\n    `Will run: ${d.intent || '(none)'}`,\n    `Reason: ${d.reason}`,\n  ];\n  if (snippet) { lines.push('', 'Output so far:', snippet); }\n  lines.push('', 'This will NOT run until you approve.');\n  return [{ json: {\n    action: \"pause\",\n    mission_id: d.mission_id,\n    reason: d.reason,\n    chat_id: 0,\n    message: lines.join('\\n')\n  }}];\n} else {\n  return [];\n}"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

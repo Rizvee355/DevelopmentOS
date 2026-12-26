@@ -237,7 +237,7 @@ Disable again (one name per call): `Disable-ScheduledTask -TaskName DevOS-n8n; D
 | **n8n version** | 2.30.4, npm global at `D:\NodeJS\npm-global` |
 | **Logs** | `D:\n8n-native\logs\n8n.log` — **timestamps are UTC** (local = UTC+6) |
 | **ngrok** | `D:\NodeJS\ngrok\ngrok.exe`, token in `%LOCALAPPDATA%\ngrok\ngrok.yml` |
-| **Public URL** | `https://lint-recovery-daringly.ngrok-free.dev` (reserved, stable) |
+| **Public URL** | `https://<your-domain>.ngrok-free.dev` (reserved, stable) |
 | **Host Agent** | `DevelopmentOS\execution\host-agent\agent.js`, port 7477, token in its `config.json` |
 | **Python** | `D:\Python\python.exe` (has sqlite3 built in; no sqlite3.exe on this box) |
 
@@ -350,7 +350,7 @@ time, and are **empty for local runners** rather than filled with a misleading v
 ### Telegram
 - **webhookId:** `ba4b7afc-784d-48ff-8c26-d4c960edd62a` (was `d5c7bbda-…` — see §6)
 - Trigger `updates`: `["message", "callback_query"]`
-- Authorised user ID: `1980231019` (hardcoded in `Authentication & Basic Parser`)
+- Authorised user ID: `<YOUR_TELEGRAM_USER_ID>` (hardcoded in `Authentication & Basic Parser`)
 - **36 command routes** (34 + `/profiles`/`/profile` added 2026-07-23; all documented in
   `/help`; `Unknown Command` is the Switch fallback — confirmed already unwired/orphaned in
   the live workflow even before this change, not a regression):
@@ -590,7 +590,7 @@ Get-NetTCPConnection -State Listen -LocalPort 5678,4040,7477 -ErrorAction Silent
 
 # health
 Invoke-WebRequest http://localhost:5678/healthz -UseBasicParsing
-Invoke-WebRequest https://lint-recovery-daringly.ngrok-free.dev/healthz -UseBasicParsing -Headers @{'ngrok-skip-browser-warning'='1'}
+Invoke-WebRequest https://<your-domain>.ngrok-free.dev/healthz -UseBasicParsing -Headers @{'ngrok-skip-browser-warning'='1'}
 
 # host agent (token from execution\host-agent\config.json)
 $tok = (Get-Content 'D:\AI\AI-OS\Products\n8n Projects\DevelopmentOS\execution\host-agent\config.json' -Raw | ConvertFrom-Json).token

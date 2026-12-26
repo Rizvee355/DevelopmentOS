@@ -1,6 +1,6 @@
 # ============================================================
 #  Development OS - Host Agent Watchdog (v0.3 production hardening)
-#  Usage:  & 'D:\AI\AI-OS\Products\n8n Projects\DevelopmentOS\execution\host-agent\watchdog.ps1'
+#  Usage:  & '<path-to-repo>\execution\host-agent\watchdog.ps1'
 #  Intended trigger: Scheduled Task 'DevOS-HostAgent-Watchdog', every 5 min.
 # ============================================================
 # ONE check-and-act per invocation, then exits - no internal loop, so a stuck
@@ -22,7 +22,7 @@
 # two components (ngrok/n8n), which this watchdog deliberately does not touch.
 
 $ErrorActionPreference = 'Continue'
-$hostAgentDir = 'D:\AI\AI-OS\Products\n8n Projects\DevelopmentOS\execution\host-agent'
+$hostAgentDir = if ($env:DEVOS_HOST_AGENT_DIR) { $env:DEVOS_HOST_AGENT_DIR } else { $PSScriptRoot }
 $logFile      = Join-Path $hostAgentDir 'watchdog.log'
 $ramLogFile   = Join-Path $hostAgentDir 'ram-history.log'
 $configFile   = Join-Path $hostAgentDir 'config.json'

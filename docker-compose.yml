@@ -1,0 +1,36 @@
+# Optional Docker Compose setup for the n8n Control Plane.
+#
+# NOTE: The Host Execution Agent (`execution/host-agent/agent.js`) MUST run
+# natively on your host machine (not inside Docker) so it can access your
+# project directories, git, Node.js, PowerShell, and AI CLIs.
+#
+# When running n8n inside Docker, set DEVOS_HOST_AGENT_URL=http://host.docker.internal:7477
+# in your `.env` before running `npm run configure`, and ensure the Host Agent
+# is reachable from Docker Desktop.
+#
+# For low-RAM machines (<= 8 GB), native npm installation (`npm install -g n8n`)
+# is recommended over Docker Desktop.
+
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: developmentos-n8n
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    environment:
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - N8N_SECURE_COOKIE=${N8N_SECURE_COOKIE:-false}
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-UTC}
+      - DEVOS_TELEGRAM_USER_ID=${DEVOS_TELEGRAM_USER_ID:-}
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=${N8N_BLOCK_ENV_ACCESS_IN_NODE:-false}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

@@ -1,2325 +1,1150 @@
 {
- "updatedAt": "2026-07-19T06:10:06.171Z",
- "createdAt": "2026-07-15T05:52:14.966Z",
- "id": "5tciQaZn57gBfGzT",
- "name": "DevOS - Queue Processor",
- "description": null,
- "active": true,
- "isArchived": false,
- "nodes": [
-  {
-   "parameters": {
-    "rule": {
-     "interval": [
-      {
-       "field": "minutes",
-       "minutesInterval": 1
-      }
-     ]
-    }
-   },
-   "type": "n8n-nodes-base.scheduleTrigger",
-   "typeVersion": 1.2,
-   "position": [
-    0,
-    0
-   ],
-   "id": "e2000000-0000-0000-0000-000000000001",
-   "name": "Every Minute"
-  },
-  {
-   "parameters": {
-    "resource": "row",
-    "operation": "get",
-    "dataTableId": {
-     "__rl": true,
-     "value": "2EOhTup2Imyr7hp3",
-     "mode": "list",
-     "cachedResultName": "missions",
-     "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
-    },
-    "matchType": "anyCondition",
-    "filters": {},
-    "returnAll": true,
-    "options": {}
-   },
-   "type": "n8n-nodes-base.dataTable",
-   "typeVersion": 1.1,
-   "position": [
-    220,
-    0
-   ],
-   "id": "e2000000-0000-0000-0000-000000000002",
-   "name": "Get All Missions"
-  },
-  {
-   "parameters": {
-    "jsCode": "// Orphan recovery. A mission left in 'Running' (set by wf_main_v2's command\n// handlers) or 'Processing' (set by this processor's Mark Processing) never\n// leaves that state if n8n or the host crashes mid-execution: the executor only\n// re-picks 'Queued'/'Approved', so an orphan is never retried and never\n// completed -- it silently disappears from the operator's view. This reaps any\n// row stuck longer than the longest possible legitimate run.\n// Threshold 20min > the Call Host Agent HTTP timeout (~920s / 15.3min) + margin,\n// so a mission that is genuinely in flight is never reaped by mistake.\nconst rows = $input.all().map(i => i.json);\nconst now = Date.now();\nconst STALE_MS = 20 * 60 * 1000;\nconst stale = rows.filter(r => {\n  const s = String(r.status || '');\n  if (!/^(Running|Processing)$/i.test(s)) return false;\n  const ts = Date.parse(r.updatedAt || r.started_at || r.queued_at || r.created_at || '');\n  if (!Number.isFinite(ts)) return true; // stuck state, no usable timestamp => orphan\n  return (now - ts) > STALE_MS;\n});\nreturn stale.map(r => ({ json: {\n  mission_id: r.mission_id,\n  status: 'Failed',\n  last_error: `Auto-recovered by reaper: stuck in '${r.status}' with no completion for >20min (crash/restart orphan).`,\n  completed_at: new Date(now).toISOString()\n} }));"
-   },
-   "type": "n8n-nodes-base.code",
-   "typeVersion": 2,
-   "position": [
-    440,
-    -220
-   ],
-   "id": "e2000000-0000-0000-0000-0000000000ab",
-   "name": "Reap Stale Missions"
-  },
-  {
-   "parameters": {
-    "resource": "row",
-    "operation": "update",
-    "dataTableId": {
-     "__rl": true,
-     "value": "2EOhTup2Imyr7hp3",
-     "mode": "list",
-     "cachedResultName": "missions",
-     "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
-    },
-    "matchType": "anyCondition",
-    "filters": {
-     "conditions": [
-      {
-       "keyName": "mission_id",
-       "condition": "eq",
-       "keyValue": "={{ $json.mission_id }}"
-      }
-     ]
-    },
-    "columns": {
-     "mappingMode": "defineBelow",
-     "value": {
-      "status": "={{ $json.status }}",
-      "last_error": "={{ $json.last_error }}",
-      "completed_at": "={{ $json.completed_at }}"
-     },
-     "schema": [
-      {
-       "id": "status",
-       "displayName": "status",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "last_error",
-       "displayName": "last_error",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "completed_at",
-       "displayName": "completed_at",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      }
-     ],
-     "attemptToConvertTypes": false,
-     "convertFieldsToString": false
-    },
-    "options": {}
-   },
-   "type": "n8n-nodes-base.dataTable",
-   "typeVersion": 1.1,
-   "onError": "continueRegularOutput",
-   "position": [
-    660,
-    -220
-   ],
-   "id": "e2000000-0000-0000-0000-0000000000ac",
-   "name": "Recover Orphans"
-  },
-  {
-   "parameters": {
-    "jsCode": "const rows = $input.all().map(item => item.json);\n\n// 'Queued'   = new, must pass the Decision Engine gate.\n// 'Approved' = a human already tapped Approve in Telegram; bypasses the gate,\n//              otherwise it would be re-gated every minute forever.\nconst pending = rows.filter(r => r.status === \"Queued\" || r.status === \"Approved\");\n\nfunction isEligible(r) {\n  if (!r.depends_on) return true;\n  const dep = rows.find(x => x.mission_id === r.depends_on);\n  return !!dep && dep.status === \"Completed\";\n}\n\nconst eligible = pending.filter(isEligible);\nconst priorityRank = { High: 0, Low: 1 };\neligible.sort((a, b) => {\n  const pa = priorityRank[a.priority] ?? 1;\n  const pb = priorityRank[b.priority] ?? 1;\n  if (pa !== pb) return pa - pb;\n  return new Date(a.created_at) - new Date(b.created_at);\n});\n\nif (eligible.length === 0) return [];\nconst next = eligible[0];\n// args_text mirrors `arguments`. n8n's EXPRESSION sandbox blocklists the\n// identifier `arguments`, so {{ $json.arguments }} throws \"Cannot access\n// arguments due to security concerns\" and the gate never sees the intent.\n// Code nodes may read it; expressions may not. The alias bridges that.\nreturn [{ json: { ...next, args_text: String(next.arguments || \"\"),\n  pre_approved: next.status === \"Approved\" } }];"
-   },
-   "type": "n8n-nodes-base.code",
-   "typeVersion": 2,
-   "position": [
-    440,
-    0
-   ],
-   "id": "e2000000-0000-0000-0000-000000000003",
-   "name": "Pick Next Eligible Mission"
-  },
-  {
-   "parameters": {
-    "resource": "row",
-    "operation": "update",
-    "dataTableId": {
-     "__rl": true,
-     "value": "2EOhTup2Imyr7hp3",
-     "mode": "list",
-     "cachedResultName": "missions",
-     "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
-    },
-    "matchType": "anyCondition",
-    "filters": {
-     "conditions": [
-      {
-       "keyName": "mission_id",
-       "condition": "eq",
-       "keyValue": "={{ $json.mission_id }}"
-      }
-     ]
-    },
-    "columns": {
-     "mappingMode": "defineBelow",
-     "value": {
-      "status": "Processing",
-      "started_at": "={{ new Date().toISOString() }}"
-     },
-     "schema": [
-      {
-       "id": "status",
-       "displayName": "status",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "started_at",
-       "displayName": "started_at",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      }
-     ],
-     "attemptToConvertTypes": false,
-     "convertFieldsToString": false
-    },
-    "options": {}
-   },
-   "type": "n8n-nodes-base.dataTable",
-   "typeVersion": 1.1,
-   "position": [
-    660,
-    0
-   ],
-   "id": "e2000000-0000-0000-0000-000000000004",
-   "name": "Mark Processing"
-  },
-  {
-   "parameters": {
-    "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\n\n// MANUAL_OVERRIDE: set only by the /direct Telegram command (gated to the\n// authorized operator). When override=true we launch the runner from exactly\n// the requested cwd, skipping the Host Agent's allowedRoot check. The Host Agent\n// makes the skip decision from the `override` flag \u2014 nothing here is automatic.\n// Everything below is derived from STORED columns (arguments + override) because\n// the transient direct_* hints are not persisted to the data table.\nif (m.override === true) {\n  const raw = String(m.arguments || '');\n  const mc = raw.match(/^\\s*([a-z0-9\\-]+)\\s*:\\s*([\\s\\S]*)$/i);\n  const tag = mc ? mc[1].toLowerCase() : '';\n  const prompt = mc ? mc[2].trim() : raw;\n  let type = 'claude_code', profile = null;\n  if (['claude', 'claude-pro'].includes(tag)) { type = 'claude_code'; profile = null; }\n  else if (tag === 'codemef') { type = 'claude_code'; profile = 'claude-api-codemef'; }\n  else if (tag === 'codex') { type = 'codex'; profile = 'codex-ollama'; }\n  // first absolute path token wins as the working directory\n  const pm = prompt.match(/(?:[A-Za-z]:\\\\[^\\s\"']+|\\\\\\\\\\w+\\\\[^\\s\"']+|\\/[^\"']\\S*)/);\n  const cwd = pm ? pm[0].replace(/\\\\\\\\/g, '\\\\') : '';\n  return [{ json: {\n    mission_id: m.mission_id, type, profile, cwd, prompt, override: true,\n  } }];\n}\n\n// Normal path: derive runner from the `arguments` prefix.\n//   git:<args>   -> git\n//   node:<path>  -> node\n//   claude:<p>   -> claude_code\n//   codex:<p>    -> codex\n//   ps:/none     -> powershell\nconst args = m.arguments || \"\";\nlet type = \"powershell\";\nlet extra = {};\nif (args.startsWith(\"git:\")) {\n  type = \"git\"; extra = { args: args.slice(4).trim().split(/\\s+/).filter(Boolean) };\n} else if (args.startsWith(\"node:\")) {\n  type = \"node\"; extra = { script: args.slice(5).trim() };\n} else if (args.startsWith(\"claude:\")) {\n  type = \"claude_code\"; extra = { prompt: args.slice(7).trim() };\n} else if (args.startsWith(\"codex:\")) {\n  type = \"codex\"; extra = { prompt: args.slice(6).trim() };\n} else if (args.startsWith(\"ps:\")) {\n  extra = { script: args.slice(3).trim() };\n} else { extra = { script: args }; }\nreturn [{ json: { mission_id: m.mission_id, type, cwd: \"\", ...extra } }];\n"
-   },
-   "type": "n8n-nodes-base.code",
-   "typeVersion": 2,
-   "position": [
-    880,
-    0
-   ],
-   "id": "e3000000-0000-0000-0000-000000000001",
-   "name": "Prepare Execution Request"
-  },
-  {
-   "parameters": {
-    "method": "POST",
-    "url": "http://127.0.0.1:7477/execute",
-    "authentication": "genericCredentialType",
-    "genericAuthType": "httpHeaderAuth",
-    "sendBody": true,
-    "contentType": "json",
-    "specifyBody": "json",
-    "jsonBody": "={{ JSON.stringify($json) }}",
-    "options": {
-     "timeout": 920000
-    }
-   },
-   "type": "n8n-nodes-base.httpRequest",
-   "typeVersion": 4.2,
-   "onError": "continueErrorOutput",
-   "position": [
-    1100,
-    0
-   ],
-   "id": "e3000000-0000-0000-0000-000000000002",
-   "name": "Call Host Agent",
-   "credentials": {
-    "httpHeaderAuth": {
-     "id": "4rKTLCnetXR2Pgbk",
-     "name": "Host Agent Token"
-    }
-   }
-  },
-  {
-   "parameters": {
-    "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\nconst resp = $json;\n\nconst maxRetries = m.max_retries ? Number(m.max_retries) : 3;\nconst retryCount = m.retry_count ? Number(m.retry_count) : 0;\n\nconst now = new Date();\nconst duration_ms = Math.abs(now - new Date(m.started_at || m.created_at));\n\n// A response with a numeric exitCode came from the agent itself.\n// Anything else (connection refused, timeout, non-2xx, etc.) is an HTTP-level\n// failure caught by the node's onError:continueErrorOutput setting.\nconst isAgentResponse = typeof resp.exitCode === \"number\";\nconst exitCode = isAgentResponse ? resp.exitCode : -1;\nconst stdout = isAgentResponse ? (resp.stdout || \"\") : \"\";\nconst stderr = isAgentResponse\n  ? (resp.stderr || \"\")\n  : (resp.error?.message || resp.message || JSON.stringify(resp).slice(0, 500) || \"Host agent unreachable\");\n\nlet status, last_error, result, notify_text, newRetryCount = retryCount;\n\nif (exitCode === 0) {\n  status = \"Completed\";\n  result = stdout.slice(0, 3500) || \"(no output)\";\n  last_error = \"\";\n  notify_text = `\u2705 Mission Completed\\n\\n\u2014 ${m.mission_id} \u00b7 ${m.command} \u00b7 ${duration_ms}ms\\n\\n${result}`;\n} else {\n  newRetryCount = retryCount + 1;\n  last_error = (stderr || `Exit code ${exitCode}`).slice(0, 1000);\n  result = \"\";\n  // Human approval is SINGLE-USE. Tapping Approve authorised one execution\n  // attempt at that moment -- not a standing licence to retry whenever the\n  // executor happens to come back.\n  //\n  // Retrying an approved mission is wrong two ways. Sending it back to 'Queued'\n  // re-gates it, re-prompting the human for the SAME destructive command every\n  // retry until they stop reading it. Keeping it 'Approved' is worse: it stays\n  // armed and fires the moment the Host Agent returns. A real near-miss: an\n  // approved `rm -rf` sat retrying against a downed agent and was saved only by\n  // exhausting max_retries before the agent was restarted.\n  //\n  // So: an approved mission that fails is Failed. The human re-issues if they\n  // still want it. Unapproved (Level A) missions retry freely as before.\n  if (m.pre_approved === true) {\n    status = \"Failed\";\n    notify_text = `\u274c Approved mission failed \u2014 approval consumed\n\n\u2014 ${m.mission_id} \u00b7 ${m.command}\n\n${last_error}\n\nApproval is single-use. Re-issue the command if you still want it.`;\n  } else if (newRetryCount < maxRetries) {\n    status = \"Queued\";\n    notify_text = `\u26a0\ufe0f Mission Failed \u2014 Retrying (${newRetryCount}/${maxRetries})\\n\\n\u2014 ${m.mission_id} \u00b7 ${m.command}\\n\\n${last_error}`;\n  } else {\n    status = \"Failed\";\n    notify_text = `\u274c Mission Failed (max retries reached)\\n\\n\u2014 ${m.mission_id} \u00b7 ${m.command}\\n\\n${last_error}`;\n  }\n}\n\nreturn [{ json: {\n  ...m,\n  status,\n  retry_count: newRetryCount,\n  last_error,\n  result,\n  completed_at: (status === \"Completed\" || status === \"Failed\") ? now.toISOString() : \"\",\n  duration_ms,\n  notify_text\n} }];"
-   },
-   "type": "n8n-nodes-base.code",
-   "typeVersion": 2,
-   "position": [
-    1320,
-    0
-   ],
-   "id": "e3000000-0000-0000-0000-000000000003",
-   "name": "Finalize Outcome"
-  },
-  {
-   "parameters": {
-    "resource": "row",
-    "operation": "update",
-    "dataTableId": {
-     "__rl": true,
-     "value": "2EOhTup2Imyr7hp3",
-     "mode": "list",
-     "cachedResultName": "missions",
-     "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
-    },
-    "matchType": "anyCondition",
-    "filters": {
-     "conditions": [
-      {
-       "keyName": "mission_id",
-       "condition": "eq",
-       "keyValue": "={{ $json.mission_id }}"
-      }
-     ]
-    },
-    "columns": {
-     "mappingMode": "defineBelow",
-     "value": {
-      "status": "={{ $json.status }}",
-      "retry_count": "={{ $json.retry_count }}",
-      "last_error": "={{ $json.last_error }}",
-      "result": "={{ $json.result }}",
-      "completed_at": "={{ $json.completed_at }}",
-      "duration_ms": "={{ $json.duration_ms }}",
-      "override": "={{ $json.override }}"
-     },
-     "schema": [
-      {
-       "id": "status",
-       "displayName": "status",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "retry_count",
-       "displayName": "retry_count",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "number",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "last_error",
-       "displayName": "last_error",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "result",
-       "displayName": "result",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "completed_at",
-       "displayName": "completed_at",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "duration_ms",
-       "displayName": "duration_ms",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "number",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "override",
-       "displayName": "override",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "boolean",
-       "readOnly": false,
-       "removed": false
-      }
-     ],
-     "attemptToConvertTypes": false,
-     "convertFieldsToString": false
-    },
-    "options": {}
-   },
-   "type": "n8n-nodes-base.dataTable",
-   "typeVersion": 1.1,
-   "position": [
-    1100,
-    0
-   ],
-   "id": "e2000000-0000-0000-0000-000000000006",
-   "name": "Write Final Outcome"
-  },
-  {
-   "parameters": {
-    "chatId": "={{ $('Finalize Outcome').item.json.chat_id }}",
-    "text": "={{ $('Finalize Outcome').item.json.notify_text }}",
-    "additionalFields": {}
-   },
-   "type": "n8n-nodes-base.telegram",
-   "typeVersion": 1.2,
-   "position": [
-    1320,
-    0
-   ],
-   "id": "e2000000-0000-0000-0000-000000000007",
-   "name": "Notify Outcome",
-   "webhookId": "6b6f6c8e-9d3a-4c2f-9a1e-2b7c8d4e5f6a",
-   "credentials": {
-    "telegramApi": {
-     "id": "z3sPuhr2cXvsENuN",
-     "name": "Telegram account"
-    }
-   },
-   "onError": "continueRegularOutput"
-  },
-  {
-   "parameters": {
-    "source": "database",
-    "workflowId": {
-     "__rl": true,
-     "value": "decision_engine_001",
-     "mode": "list",
-     "cachedResultName": "DevOS - Decision Engine"
-    },
-    "workflowInputs": {
-     "mappingMode": "defineBelow",
-     "value": {
-      "mission_id": "={{ $('Pick Next Eligible Mission').item.json.mission_id }}",
-      "output": "",
-      "command": "={{ $('Pick Next Eligible Mission').item.json.command }}",
-      "arguments": "={{ $('Pick Next Eligible Mission').item.json.args_text }}"
-     },
-     "matchingColumns": [],
-     "schema": [
-      {
-       "id": "mission_id",
-       "displayName": "mission_id",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "canBeUsedToMatch": true,
-       "type": "string"
-      },
-      {
-       "id": "output",
-       "displayName": "output",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "canBeUsedToMatch": true,
-       "type": "string"
-      },
-      {
-       "id": "command",
-       "displayName": "command",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "canBeUsedToMatch": true,
-       "type": "string"
-      },
-      {
-       "id": "arguments",
-       "displayName": "arguments",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "canBeUsedToMatch": true,
-       "type": "string"
-      }
-     ],
-     "attemptToConvertTypes": false,
-     "convertFieldsToString": true
-    },
-    "mode": "once",
-    "options": {}
-   },
-   "type": "n8n-nodes-base.executeWorkflow",
-   "typeVersion": 1.3,
-   "position": [
-    880,
-    300
-   ],
-   "id": "qp_call_de",
-   "name": "Classify Before Execute",
-   "onError": "continueRegularOutput",
-   "alwaysOutputData": true
-  },
-  {
-   "parameters": {
-    "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\nconst v = $input.first().json;\n\n// FAIL CLOSED. If the Decision Engine did not return a usable verdict (node\n// errored, sub-workflow inactive, anything), we do NOT execute. An unreachable\n// gate must block, never wave through -- that is the whole point of the gate.\nlet gated = true;\nlet level = 'C';\nlet reason = 'Decision Engine returned no verdict - blocked for safety';\n\nif (m.pre_approved) {\n  // A human already approved this in Telegram.\n  gated = false;\n  level = 'HUMAN';\n  reason = 'Approved by operator';\n} else if (v && typeof v.decision_level === 'string') {\n  level = v.decision_level;\n  reason = v.reason || '';\n  gated = (v.action === 'pause') || (v.needs_approval === true);\n}\n\nreturn [{ json: { ...m, gated, decision_level: level, gate_reason: reason } }];"
-   },
-   "type": "n8n-nodes-base.code",
-   "typeVersion": 2,
-   "position": [
-    1000,
-    300
-   ],
-   "id": "qp_apply_gate",
-   "name": "Apply Gate"
-  },
-  {
-   "parameters": {
-    "conditions": {
-     "options": {
-      "caseSensitive": true,
-      "leftValue": "",
-      "typeValidation": "strict",
-      "version": 3
-     },
-     "conditions": [
-      {
-       "id": "gate-cond-0001",
-       "leftValue": "={{ $json.gated }}",
-       "rightValue": true,
-       "operator": {
-        "type": "boolean",
-        "operation": "equals"
-       }
-      }
-     ],
-     "combinator": "and"
-    },
-    "looseTypeValidation": false,
-    "options": {}
-   },
-   "type": "n8n-nodes-base.if",
-   "typeVersion": 2.3,
-   "position": [
-    1120,
-    300
-   ],
-   "id": "qp_needs_approval",
-   "name": "Needs Approval?"
-  },
-  {
-   "parameters": {
-    "resource": "row",
-    "operation": "update",
-    "dataTableId": {
-     "__rl": true,
-     "value": "2EOhTup2Imyr7hp3",
-     "mode": "list",
-     "cachedResultName": "missions"
-    },
-    "matchType": "allConditions",
-    "filters": {
-     "conditions": [
-      {
-       "keyName": "mission_id",
-       "condition": "eq",
-       "keyValue": "={{ $json.mission_id }}"
-      }
-     ]
-    },
-    "columns": {
-     "mappingMode": "defineBelow",
-     "value": {
-      "status": "Pending Approval",
-      "last_error": "={{ $json.gate_reason }}"
-     },
-     "matchingColumns": [
-      "mission_id"
-     ],
-     "schema": [
-      {
-       "id": "status",
-       "displayName": "status",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "last_error",
-       "displayName": "last_error",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      }
-     ]
-    },
-    "options": {}
-   },
-   "type": "n8n-nodes-base.dataTable",
-   "typeVersion": 1.1,
-   "position": [
-    1240,
-    220
-   ],
-   "id": "qp_mark_pending",
-   "name": "Mark Pending Approval",
-   "onError": "continueRegularOutput"
-  },
-  {
-   "parameters": {
-    "resource": "row",
-    "operation": "get",
-    "dataTableId": {
-     "__rl": true,
-     "value": "3laanh1PVOWeCkbz",
-     "mode": "list",
-     "cachedResultName": "settings"
-    },
-    "matchType": "allConditions",
-    "filters": {
-     "conditions": [
-      {
-       "keyName": "key",
-       "condition": "eq",
-       "keyValue": "queue_paused"
-      }
-     ]
-    },
-    "returnAll": false,
-    "options": {}
-   },
-   "type": "n8n-nodes-base.dataTable",
-   "typeVersion": 1.1,
-   "onError": "continueRegularOutput",
-   "alwaysOutputData": true,
-   "position": [
-    -40,
-    0
-   ],
-   "id": "qp_getpause_001",
-   "name": "Get Pause Flag"
-  },
-  {
-   "parameters": {
-    "conditions": {
-     "options": {
-      "caseSensitive": true,
-      "leftValue": "",
-      "typeValidation": "loose",
-      "version": 2
-     },
-     "conditions": [
-      {
-       "id": "785cc971-116d-4dce-83f0-e76b0ce7a5d1",
-       "leftValue": "={{ $json.value }}",
-       "rightValue": "true",
-       "operator": {
-        "type": "string",
-        "operation": "equals"
-       }
-      }
-     ],
-     "combinator": "and"
-    },
-    "options": {}
-   },
-   "type": "n8n-nodes-base.if",
-   "typeVersion": 2.2,
-   "position": [
-    120,
-    0
-   ],
-   "id": "qp_pausedif_001",
-   "name": "Queue Paused?"
-  },
-  {
-   "parameters": {
-    "conditions": {
-     "options": {
-      "caseSensitive": true,
-      "leftValue": "",
-      "typeValidation": "loose",
-      "version": 2
-     },
-     "conditions": [
-      {
-       "id": "e7ded79d-187a-4d92-a5d6-df509ad71b15",
-       "leftValue": "={{ $('Pick Next Eligible Mission').item.json.pre_approved }}",
-       "rightValue": true,
-       "operator": {
-        "type": "boolean",
-        "operation": "true",
-        "singleValue": true
-       }
-      }
-     ],
-     "combinator": "and"
-    },
-    "options": {}
-   },
-   "type": "n8n-nodes-base.if",
-   "typeVersion": 2.2,
-   "position": [
-    660,
-    0
-   ],
-   "id": "qp_preapproved_001",
-   "name": "Pre-Approved?"
-  },
-  {
-   "parameters": {
-    "jsCode": "// Session Memory \u2014 a durable record of what each mission actually did, written\n// automatically when a mission reaches a terminal state.\n//\n// DELIBERATELY DETERMINISTIC. The obvious design is to ask the AI Reasoning\n// Service to summarise each run, but this OpenRouter account has no credit and\n// the free tier is rate-limited (~20/min, ~50/day) \u2014 an AI-written memory would\n// fail unpredictably and leave gaps in the record exactly when the system is\n// busiest. Everything below is derived from data already in hand, so it cannot\n// fail, cost anything, or be rate-limited. AI enrichment can be layered on top\n// later; it must never be the only path to a memory row.\n\nconst m = $('Finalize Outcome').item.json;\n\nconst outcome = String(m.status || '');\nconst durMs = Number(m.duration_ms) || 0;\nconst retries = Number(m.retry_count) || 0;\nconst args = String(m.arguments || '');\nconst stdout = String(m.result || '');\nconst stderr = String(m.last_error || '');\n\n// Runner is decided by the argument prefix in `Prepare Execution Request`;\n// derive it identically rather than guessing.\nlet runner = 'powershell';\nif (args.startsWith('git:')) runner = 'git';\nelse if (args.startsWith('node:')) runner = 'node';\nelse if (args.startsWith('claude:')) runner = 'claude_code';\nelse if (args.startsWith('ps:')) runner = 'powershell';\n\nfunction dur(ms) {\n  if (!ms) return 'unknown time';\n  if (ms < 1000) return ms + 'ms';\n  if (ms < 60000) return (ms / 1000).toFixed(1) + 's';\n  return Math.floor(ms / 60000) + 'm' + String(Math.round((ms % 60000) / 1000)).padStart(2, '0') + 's';\n}\n\nconst lines = stdout.split('\\n').map(l => l.trim()).filter(Boolean);\nconst key_output = lines.slice(0, 6).join('\\n').slice(0, 600);\n\nconst summary = runner + ' ' + (outcome === 'Completed' ? 'completed' : 'failed')\n  + ' in ' + dur(durMs)\n  + (lines.length ? ' \u2014 ' + lines[0].slice(0, 120) : ' \u2014 no output')\n  + (retries ? ' (after ' + retries + ' retr' + (retries === 1 ? 'y' : 'ies') + ')' : '');\n\n// Lessons: only facts observable from this run. No speculation.\nconst lessons = [];\nif (m.pre_approved === true) {\n  lessons.push('Required operator approval before running (Decision Engine held it).');\n}\nif (retries > 0) {\n  lessons.push('Needed ' + retries + ' retry/retries before reaching a terminal state.');\n}\nif (outcome !== 'Completed' && stderr) {\n  const firstErr = stderr.split('\\n').map(l => l.trim()).filter(Boolean)[0] || stderr;\n  lessons.push('Failure reason: ' + firstErr.slice(0, 200));\n  if (/timeout|timed out|ETIMEDOUT/i.test(stderr)) {\n    lessons.push('Timed out \u2014 raise timeoutMsByType.' + runner + ' in the Host Agent config, or split the work.');\n  }\n  if (/ENOENT|not recognized|command not found/i.test(stderr)) {\n    lessons.push('Command or binary not found \u2014 check the runner is installed and on PATH.');\n  }\n  if (/unreachable|ECONNREFUSED/i.test(stderr)) {\n    lessons.push('Host Agent was unreachable \u2014 nothing can execute while it is down.');\n  }\n}\nif (outcome === 'Completed' && !lines.length) {\n  lessons.push('Completed but produced NO output \u2014 verify the command actually does something.');\n}\nif (outcome === 'Completed' && durMs > 300000) {\n  lessons.push('Took over 5 minutes \u2014 consider a scheduled job rather than an interactive mission.');\n}\n\n// ---- ROUTING LOGGING SCHEMA (architecture implemented; selection logic NOT) ----\n// The routing policy requires every mission to record which provider/model ran it\n// and why. The SELECTOR does not exist yet \u2014 it depends on infrastructure that is\n// not configured (Claude Pro backend, CodeMeF API, codex login, time-window\n// switching). So this records the TRUTH as of today: the statically configured\n// provider/model, and a selection_reason that says it was static rather than\n// pretending a routing decision occurred. When the selector is implemented it\n// writes these same fields \u2014 no schema migration, no rewrite here.\nconst AI_RUNNERS = ['claude_code', 'cline', 'codex'];\nconst isAiRunner = AI_RUNNERS.includes(runner);\n\nlet cfgProvider = '', cfgModel = '';\ntry {\n  const cfg = $('Get Routing Config').all().map(i => i.json).filter(Boolean);\n  const g = k => { const r = cfg.find(x => String(x.key) === k); return r ? String(r.value || '') : ''; };\n  cfgProvider = g('provider');\n  cfgModel = g('model');\n} catch (e) { /* settings unreadable \u2014 leave empty rather than guess */ }\n\nconst provider = isAiRunner ? cfgProvider : '';\nconst model = isAiRunner ? cfgModel : '';\nconst selection_reason = isAiRunner\n  ? 'static config \u2014 operator-set via /provider and /model; automatic routing not implemented'\n  : 'n/a \u2014 local runner (' + runner + '), no AI provider involved';\n\n// No fallback chain exists yet, so there is nothing to record. Empty means\n// \"no fallback occurred\", which is accurate: a single attempt was made.\nconst fallback_events = '';\n\n// Token/cost are NOT exposed by any configured backend (Claude Code is a\n// subscription CLI; OpenRouter free models bill nothing). 0 here means UNKNOWN /\n// NOT METERED \u2014 /cost states this explicitly so 0 is never read as \"free\".\nconst tokens_in = 0, tokens_out = 0, cost_usd = 0;\n\nreturn [{ json: {\n  memory_id: 'MEM-' + Math.floor(100000 + Math.random() * 900000),\n  mission_id: m.mission_id,\n  command: String(m.command || ''),\n  args: args.slice(0, 400),\n  runner,\n  outcome,\n  duration_ms: durMs,\n  retries,\n  summary: summary.slice(0, 500),\n  key_output,\n  lessons: lessons.join(' | ').slice(0, 700),\n  project: String(m.project || ''),\n  created_at: new Date().toISOString(),\n  provider,\n  model,\n  selection_reason,\n  fallback_events,\n  tokens_in,\n  tokens_out,\n  cost_usd,\n} }];"
-   },
-   "type": "n8n-nodes-base.code",
-   "typeVersion": 2,
-   "onError": "continueRegularOutput",
-   "position": [
-    1780,
-    180
-   ],
-   "id": "qp_mem_build_001",
-   "name": "Build Mission Memory"
-  },
-  {
-   "parameters": {
-    "resource": "row",
-    "operation": "insert",
-    "dataTableId": {
-     "__rl": true,
-     "value": "2lJxAMAGBoU09r2m",
-     "mode": "list",
-     "cachedResultName": "mission_memory"
-    },
-    "columns": {
-     "mappingMode": "autoMapInputData",
-     "value": {},
-     "matchingColumns": [
-      "memory_id"
-     ],
-     "schema": [
-      {
-       "id": "memory_id",
-       "displayName": "memory_id",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "mission_id",
-       "displayName": "mission_id",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "command",
-       "displayName": "command",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "args",
-       "displayName": "args",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "runner",
-       "displayName": "runner",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "outcome",
-       "displayName": "outcome",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "project",
-       "displayName": "project",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "summary",
-       "displayName": "summary",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "key_output",
-       "displayName": "key_output",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "lessons",
-       "displayName": "lessons",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "created_at",
-       "displayName": "created_at",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "string",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "duration_ms",
-       "displayName": "duration_ms",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "number",
-       "readOnly": false,
-       "removed": false
-      },
-      {
-       "id": "retries",
-       "displayName": "retries",
-       "required": false,
-       "defaultMatch": false,
-       "display": true,
-       "type": "number",
-       "readOnly": false,
-       "removed": false
-      }
-     ],
-     "attemptToConvertTypes": false,
-     "convertFieldsToString": false
-    },
-    "options": {}
-   },
-   "type": "n8n-nodes-base.dataTable",
-   "typeVersion": 1.1,
-   "onError": "continueRegularOutput",
-   "position": [
-    2000,
-    180
-   ],
-   "id": "qp_mem_save_001",
-   "name": "Save Mission Memory"
-  },
-  {
-   "parameters": {
-    "resource": "row",
-    "operation": "get",
-    "dataTableId": {
-     "__rl": true,
-     "value": "3laanh1PVOWeCkbz",
-     "mode": "list",
-     "cachedResultName": "settings"
-    },
-    "matchType": "anyCondition",
-    "filters": {},
-    "returnAll": true,
-    "options": {}
-   },
-   "type": "n8n-nodes-base.dataTable",
-   "typeVersion": 1.1,
-   "onError": "continueRegularOutput",
-   "alwaysOutputData": true,
-   "position": [
-    1780,
-    300
-   ],
-   "id": "qp_routing_cfg_001",
-   "name": "Get Routing Config"
-  }
- ],
- "connections": {
-  "Every Minute": {
-   "main": [
-    [
-     {
-      "node": "Get Pause Flag",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Get All Missions": {
-   "main": [
-    [
-     {
-      "node": "Pick Next Eligible Mission",
-      "type": "main",
-      "index": 0
-     },
-     {
-      "node": "Reap Stale Missions",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Reap Stale Missions": {
-   "main": [
-    [
-     {
-      "node": "Recover Orphans",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Pick Next Eligible Mission": {
-   "main": [
-    [
-     {
-      "node": "Mark Processing",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Mark Processing": {
-   "main": [
-    [
-     {
-      "node": "Pre-Approved?",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Prepare Execution Request": {
-   "main": [
-    [
-     {
-      "node": "Call Host Agent",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Call Host Agent": {
-   "main": [
-    [
-     {
-      "node": "Finalize Outcome",
-      "type": "main",
-      "index": 0
-     }
-    ],
-    [
-     {
-      "node": "Finalize Outcome",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Finalize Outcome": {
-   "main": [
-    [
-     {
-      "node": "Write Final Outcome",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Write Final Outcome": {
-   "main": [
-    [
-     {
-      "node": "Get Routing Config",
-      "type": "main",
-      "index": 0
-     },
-     {
-      "node": "Notify Outcome",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Classify Before Execute": {
-   "main": [
-    [
-     {
-      "node": "Apply Gate",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Apply Gate": {
-   "main": [
-    [
-     {
-      "node": "Needs Approval?",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Needs Approval?": {
-   "main": [
-    [
-     {
-      "node": "Mark Pending Approval",
-      "type": "main",
-      "index": 0
-     }
-    ],
-    [
-     {
-      "node": "Prepare Execution Request",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Mark Pending Approval": {
-   "main": [
-    []
-   ]
-  },
-  "Get Pause Flag": {
-   "main": [
-    [
-     {
-      "node": "Queue Paused?",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Queue Paused?": {
-   "main": [
-    [],
-    [
-     {
-      "node": "Get All Missions",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Pre-Approved?": {
-   "main": [
-    [
-     {
-      "node": "Prepare Execution Request",
-      "type": "main",
-      "index": 0
-     }
-    ],
-    [
-     {
-      "node": "Classify Before Execute",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Build Mission Memory": {
-   "main": [
-    [
-     {
-      "node": "Save Mission Memory",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "Get Routing Config": {
-   "main": [
-    [
-     {
-      "node": "Build Mission Memory",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  }
- },
- "settings": {
-  "executionOrder": "v1",
-  "errorWorkflow": "46XH9LVBikCVx8Pf"
- },
- "staticData": {
-  "node:Every Minute": {
-   "recurrenceRules": [
-    null
-   ],
-   "recurrenceRuleSignatures": [
-    null
-   ]
-  }
- },
- "meta": null,
- "nodeGroups": [],
- "pinData": null,
- "versionId": "be80b24e-d77e-4e78-b622-02fad0584f0e",
- "activeVersionId": "be80b24e-d77e-4e78-b622-02fad0584f0e",
- "versionCounter": 18,
- "triggerCount": 1,
- "sourceWorkflowId": null,
- "shared": [
-  {
-   "updatedAt": "2026-07-15T05:52:14.968Z",
-   "createdAt": "2026-07-15T05:52:14.968Z",
-   "role": "workflow:owner",
-   "workflowId": "5tciQaZn57gBfGzT",
-   "projectId": "5871NjOkq88dANw1",
-   "project": {
-    "updatedAt": "2026-07-15T06:15:12.314Z",
-    "createdAt": "2026-07-15T05:50:12.060Z",
-    "id": "5871NjOkq88dANw1",
-    "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
-    "type": "personal",
-    "icon": null,
-    "description": null,
-    "customTelemetryTags": [],
-    "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
-   }
-  }
- ],
- "tags": [],
- "activeVersion": {
-  "updatedAt": "2026-07-19T06:10:06.185Z",
-  "createdAt": "2026-07-19T06:10:06.185Z",
-  "versionId": "be80b24e-d77e-4e78-b622-02fad0584f0e",
-  "workflowId": "5tciQaZn57gBfGzT",
+  "updatedAt": "2026-07-19T06:10:06.171Z",
+  "createdAt": "2026-07-15T05:52:14.966Z",
+  "id": "5tciQaZn57gBfGzT",
+  "name": "DevOS - Queue Processor",
+  "description": null,
+  "active": true,
+  "isArchived": false,
   "nodes": [
-   {
-    "parameters": {
-     "rule": {
-      "interval": [
-       {
-        "field": "minutes",
-        "minutesInterval": 1
-       }
-      ]
-     }
-    },
-    "type": "n8n-nodes-base.scheduleTrigger",
-    "typeVersion": 1.2,
-    "position": [
-     0,
-     0
-    ],
-    "id": "e2000000-0000-0000-0000-000000000001",
-    "name": "Every Minute"
-   },
-   {
-    "parameters": {
-     "resource": "row",
-     "operation": "get",
-     "dataTableId": {
-      "__rl": true,
-      "value": "2EOhTup2Imyr7hp3",
-      "mode": "list",
-      "cachedResultName": "missions",
-      "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
-     },
-     "matchType": "anyCondition",
-     "filters": {},
-     "returnAll": true,
-     "options": {}
-    },
-    "type": "n8n-nodes-base.dataTable",
-    "typeVersion": 1.1,
-    "position": [
-     220,
-     0
-    ],
-    "id": "e2000000-0000-0000-0000-000000000002",
-    "name": "Get All Missions"
-   },
-   {
-    "parameters": {
-     "jsCode": "// Orphan recovery. A mission left in 'Running' (set by wf_main_v2's command\n// handlers) or 'Processing' (set by this processor's Mark Processing) never\n// leaves that state if n8n or the host crashes mid-execution: the executor only\n// re-picks 'Queued'/'Approved', so an orphan is never retried and never\n// completed -- it silently disappears from the operator's view. This reaps any\n// row stuck longer than the longest possible legitimate run.\n// Threshold 20min > the Call Host Agent HTTP timeout (~920s / 15.3min) + margin,\n// so a mission that is genuinely in flight is never reaped by mistake.\nconst rows = $input.all().map(i => i.json);\nconst now = Date.now();\nconst STALE_MS = 20 * 60 * 1000;\nconst stale = rows.filter(r => {\n  const s = String(r.status || '');\n  if (!/^(Running|Processing)$/i.test(s)) return false;\n  const ts = Date.parse(r.updatedAt || r.started_at || r.queued_at || r.created_at || '');\n  if (!Number.isFinite(ts)) return true; // stuck state, no usable timestamp => orphan\n  return (now - ts) > STALE_MS;\n});\nreturn stale.map(r => ({ json: {\n  mission_id: r.mission_id,\n  status: 'Failed',\n  last_error: `Auto-recovered by reaper: stuck in '${r.status}' with no completion for >20min (crash/restart orphan).`,\n  completed_at: new Date(now).toISOString()\n} }));"
-    },
-    "type": "n8n-nodes-base.code",
-    "typeVersion": 2,
-    "position": [
-     440,
-     -220
-    ],
-    "id": "e2000000-0000-0000-0000-0000000000ab",
-    "name": "Reap Stale Missions"
-   },
-   {
-    "parameters": {
-     "resource": "row",
-     "operation": "update",
-     "dataTableId": {
-      "__rl": true,
-      "value": "2EOhTup2Imyr7hp3",
-      "mode": "list",
-      "cachedResultName": "missions",
-      "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
-     },
-     "matchType": "anyCondition",
-     "filters": {
-      "conditions": [
-       {
-        "keyName": "mission_id",
-        "condition": "eq",
-        "keyValue": "={{ $json.mission_id }}"
-       }
-      ]
-     },
-     "columns": {
-      "mappingMode": "defineBelow",
-      "value": {
-       "status": "={{ $json.status }}",
-       "last_error": "={{ $json.last_error }}",
-       "completed_at": "={{ $json.completed_at }}"
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
       },
-      "schema": [
-       {
-        "id": "status",
-        "displayName": "status",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "last_error",
-        "displayName": "last_error",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "completed_at",
-        "displayName": "completed_at",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       }
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
       ],
-      "attemptToConvertTypes": false,
-      "convertFieldsToString": false
-     },
-     "options": {}
+      "id": "e2000000-0000-0000-0000-000000000001",
+      "name": "Every Minute"
     },
-    "type": "n8n-nodes-base.dataTable",
-    "typeVersion": 1.1,
-    "onError": "continueRegularOutput",
-    "position": [
-     660,
-     -220
-    ],
-    "id": "e2000000-0000-0000-0000-0000000000ac",
-    "name": "Recover Orphans"
-   },
-   {
-    "parameters": {
-     "jsCode": "const rows = $input.all().map(item => item.json);\n\n// 'Queued'   = new, must pass the Decision Engine gate.\n// 'Approved' = a human already tapped Approve in Telegram; bypasses the gate,\n//              otherwise it would be re-gated every minute forever.\nconst pending = rows.filter(r => r.status === \"Queued\" || r.status === \"Approved\");\n\nfunction isEligible(r) {\n  if (!r.depends_on) return true;\n  const dep = rows.find(x => x.mission_id === r.depends_on);\n  return !!dep && dep.status === \"Completed\";\n}\n\nconst eligible = pending.filter(isEligible);\nconst priorityRank = { High: 0, Low: 1 };\neligible.sort((a, b) => {\n  const pa = priorityRank[a.priority] ?? 1;\n  const pb = priorityRank[b.priority] ?? 1;\n  if (pa !== pb) return pa - pb;\n  return new Date(a.created_at) - new Date(b.created_at);\n});\n\nif (eligible.length === 0) return [];\nconst next = eligible[0];\n// args_text mirrors `arguments`. n8n's EXPRESSION sandbox blocklists the\n// identifier `arguments`, so {{ $json.arguments }} throws \"Cannot access\n// arguments due to security concerns\" and the gate never sees the intent.\n// Code nodes may read it; expressions may not. The alias bridges that.\nreturn [{ json: { ...next, args_text: String(next.arguments || \"\"),\n  pre_approved: next.status === \"Approved\" } }];"
-    },
-    "type": "n8n-nodes-base.code",
-    "typeVersion": 2,
-    "position": [
-     440,
-     0
-    ],
-    "id": "e2000000-0000-0000-0000-000000000003",
-    "name": "Pick Next Eligible Mission"
-   },
-   {
-    "parameters": {
-     "resource": "row",
-     "operation": "update",
-     "dataTableId": {
-      "__rl": true,
-      "value": "2EOhTup2Imyr7hp3",
-      "mode": "list",
-      "cachedResultName": "missions",
-      "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
-     },
-     "matchType": "anyCondition",
-     "filters": {
-      "conditions": [
-       {
-        "keyName": "mission_id",
-        "condition": "eq",
-        "keyValue": "={{ $json.mission_id }}"
-       }
-      ]
-     },
-     "columns": {
-      "mappingMode": "defineBelow",
-      "value": {
-       "status": "Processing",
-       "started_at": "={{ new Date().toISOString() }}"
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
       },
-      "schema": [
-       {
-        "id": "status",
-        "displayName": "status",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "started_at",
-        "displayName": "started_at",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       }
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
       ],
-      "attemptToConvertTypes": false,
-      "convertFieldsToString": false
-     },
-     "options": {}
+      "id": "e2000000-0000-0000-0000-000000000002",
+      "name": "Get All Missions"
     },
-    "type": "n8n-nodes-base.dataTable",
-    "typeVersion": 1.1,
-    "position": [
-     660,
-     0
-    ],
-    "id": "e2000000-0000-0000-0000-000000000004",
-    "name": "Mark Processing"
-   },
-   {
-    "parameters": {
-     "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\n\n// MANUAL_OVERRIDE: set only by the /direct Telegram command (gated to the\n// authorized operator). When override=true we launch the runner from exactly\n// the requested cwd, skipping the Host Agent's allowedRoot check. The Host Agent\n// makes the skip decision from the `override` flag \u2014 nothing here is automatic.\n// Everything below is derived from STORED columns (arguments + override) because\n// the transient direct_* hints are not persisted to the data table.\nif (m.override === true) {\n  const raw = String(m.arguments || '');\n  const mc = raw.match(/^\\s*([a-z0-9\\-]+)\\s*:\\s*([\\s\\S]*)$/i);\n  const tag = mc ? mc[1].toLowerCase() : '';\n  const prompt = mc ? mc[2].trim() : raw;\n  let type = 'claude_code', profile = null;\n  if (['claude', 'claude-pro'].includes(tag)) { type = 'claude_code'; profile = null; }\n  else if (tag === 'codemef') { type = 'claude_code'; profile = 'claude-api-codemef'; }\n  else if (tag === 'codex') { type = 'codex'; profile = 'codex-ollama'; }\n  // first absolute path token wins as the working directory\n  const pm = prompt.match(/(?:[A-Za-z]:\\\\[^\\s\"']+|\\\\\\\\\\w+\\\\[^\\s\"']+|\\/[^\"']\\S*)/);\n  const cwd = pm ? pm[0].replace(/\\\\\\\\/g, '\\\\') : '';\n  return [{ json: {\n    mission_id: m.mission_id, type, profile, cwd, prompt, override: true,\n  } }];\n}\n\n// Normal path: derive runner from the `arguments` prefix.\n//   git:<args>   -> git\n//   node:<path>  -> node\n//   claude:<p>   -> claude_code\n//   codex:<p>    -> codex\n//   ps:/none     -> powershell\nconst args = m.arguments || \"\";\nlet type = \"powershell\";\nlet extra = {};\nif (args.startsWith(\"git:\")) {\n  type = \"git\"; extra = { args: args.slice(4).trim().split(/\\s+/).filter(Boolean) };\n} else if (args.startsWith(\"node:\")) {\n  type = \"node\"; extra = { script: args.slice(5).trim() };\n} else if (args.startsWith(\"claude:\")) {\n  type = \"claude_code\"; extra = { prompt: args.slice(7).trim() };\n} else if (args.startsWith(\"codex:\")) {\n  type = \"codex\"; extra = { prompt: args.slice(6).trim() };\n} else if (args.startsWith(\"ps:\")) {\n  extra = { script: args.slice(3).trim() };\n} else { extra = { script: args }; }\nreturn [{ json: { mission_id: m.mission_id, type, cwd: \"\", ...extra } }];\n"
+    {
+      "parameters": {
+        "jsCode": "// Orphan recovery. A mission left in 'Running' (set by wf_main_v2's command\n// handlers) or 'Processing' (set by this processor's Mark Processing) never\n// leaves that state if n8n or the host crashes mid-execution: the executor only\n// re-picks 'Queued'/'Approved', so an orphan is never retried and never\n// completed -- it silently disappears from the operator's view. This reaps any\n// row stuck longer than the longest possible legitimate run.\n// Threshold 20min > the Call Host Agent HTTP timeout (~920s / 15.3min) + margin,\n// so a mission that is genuinely in flight is never reaped by mistake.\nconst rows = $input.all().map(i => i.json);\nconst now = Date.now();\nconst STALE_MS = 20 * 60 * 1000;\nconst stale = rows.filter(r => {\n  const s = String(r.status || '');\n  if (!/^(Running|Processing)$/i.test(s)) return false;\n  const ts = Date.parse(r.updatedAt || r.started_at || r.queued_at || r.created_at || '');\n  if (!Number.isFinite(ts)) return true; // stuck state, no usable timestamp => orphan\n  return (now - ts) > STALE_MS;\n});\nreturn stale.map(r => ({ json: {\n  mission_id: r.mission_id,\n  status: 'Failed',\n  last_error: `Auto-recovered by reaper: stuck in '${r.status}' with no completion for >20min (crash/restart orphan).`,\n  completed_at: new Date(now).toISOString()\n} }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -220
+      ],
+      "id": "e2000000-0000-0000-0000-0000000000ab",
+      "name": "Reap Stale Missions"
     },
-    "type": "n8n-nodes-base.code",
-    "typeVersion": 2,
-    "position": [
-     880,
-     0
-    ],
-    "id": "e3000000-0000-0000-0000-000000000001",
-    "name": "Prepare Execution Request"
-   },
-   {
-    "parameters": {
-     "method": "POST",
-     "url": "http://127.0.0.1:7477/execute",
-     "authentication": "genericCredentialType",
-     "genericAuthType": "httpHeaderAuth",
-     "sendBody": true,
-     "contentType": "json",
-     "specifyBody": "json",
-     "jsonBody": "={{ JSON.stringify($json) }}",
-     "options": {
-      "timeout": 920000
-     }
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "mission_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.mission_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "={{ $json.status }}",
+            "last_error": "={{ $json.last_error }}",
+            "completed_at": "={{ $json.completed_at }}"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_error",
+              "displayName": "last_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "completed_at",
+              "displayName": "completed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        660,
+        -220
+      ],
+      "id": "e2000000-0000-0000-0000-0000000000ac",
+      "name": "Recover Orphans"
     },
-    "type": "n8n-nodes-base.httpRequest",
-    "typeVersion": 4.2,
-    "onError": "continueErrorOutput",
-    "position": [
-     1100,
-     0
-    ],
-    "id": "e3000000-0000-0000-0000-000000000002",
-    "name": "Call Host Agent",
-    "credentials": {
-     "httpHeaderAuth": {
-      "id": "4rKTLCnetXR2Pgbk",
-      "name": "Host Agent Token"
-     }
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json);\n\n// 'Queued'   = new, must pass the Decision Engine gate.\n// 'Approved' = a human already tapped Approve in Telegram; bypasses the gate,\n//              otherwise it would be re-gated every minute forever.\nconst pending = rows.filter(r => r.status === \"Queued\" || r.status === \"Approved\");\n\nfunction isEligible(r) {\n  if (!r.depends_on) return true;\n  const dep = rows.find(x => x.mission_id === r.depends_on);\n  return !!dep && dep.status === \"Completed\";\n}\n\nconst eligible = pending.filter(isEligible);\nconst priorityRank = { High: 0, Low: 1 };\neligible.sort((a, b) => {\n  const pa = priorityRank[a.priority] ?? 1;\n  const pb = priorityRank[b.priority] ?? 1;\n  if (pa !== pb) return pa - pb;\n  return new Date(a.created_at) - new Date(b.created_at);\n});\n\nif (eligible.length === 0) return [];\nconst next = eligible[0];\n// args_text mirrors `arguments`. n8n's EXPRESSION sandbox blocklists the\n// identifier `arguments`, so {{ $json.arguments }} throws \"Cannot access\n// arguments due to security concerns\" and the gate never sees the intent.\n// Code nodes may read it; expressions may not. The alias bridges that.\nreturn [{ json: { ...next, args_text: String(next.arguments || \"\"),\n  pre_approved: next.status === \"Approved\" } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000003",
+      "name": "Pick Next Eligible Mission"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "mission_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.mission_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "Processing",
+            "started_at": "={{ new Date().toISOString() }}"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "started_at",
+              "displayName": "started_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000004",
+      "name": "Mark Processing"
+    },
+    {
+      "parameters": {
+        "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\n\n// MANUAL_OVERRIDE: set only by the /direct Telegram command (gated to the\n// authorized operator). When override=true we launch the runner from exactly\n// the requested cwd, skipping the Host Agent's allowedRoot check. The Host Agent\n// makes the skip decision from the `override` flag — nothing here is automatic.\n// Everything below is derived from STORED columns (arguments + override) because\n// the transient direct_* hints are not persisted to the data table.\nif (m.override === true) {\n  const raw = String(m.arguments || '');\n  const mc = raw.match(/^\\s*([a-z0-9\\-]+)\\s*:\\s*([\\s\\S]*)$/i);\n  const tag = mc ? mc[1].toLowerCase() : '';\n  const prompt = mc ? mc[2].trim() : raw;\n  let type = 'claude_code', profile = null;\n  if (['claude', 'claude-pro'].includes(tag)) { type = 'claude_code'; profile = null; }\n  else if (tag === 'codemef') { type = 'claude_code'; profile = 'claude-api-codemef'; }\n  else if (tag === 'codex') { type = 'codex'; profile = 'codex-ollama'; }\n  // first absolute path token wins as the working directory\n  const pm = prompt.match(/(?:[A-Za-z]:\\\\[^\\s\"']+|\\\\\\\\\\w+\\\\[^\\s\"']+|\\/[^\"']\\S*)/);\n  const cwd = pm ? pm[0].replace(/\\\\\\\\/g, '\\\\') : '';\n  return [{ json: {\n    mission_id: m.mission_id, type, profile, cwd, prompt, override: true,\n  } }];\n}\n\n// Normal path: derive runner from the `arguments` prefix.\n//   git:<args>   -> git\n//   node:<path>  -> node\n//   claude:<p>   -> claude_code\n//   codex:<p>    -> codex\n//   ps:/none     -> powershell\nconst args = m.arguments || \"\";\nlet type = \"powershell\";\nlet extra = {};\nif (args.startsWith(\"git:\")) {\n  type = \"git\"; extra = { args: args.slice(4).trim().split(/\\s+/).filter(Boolean) };\n} else if (args.startsWith(\"node:\")) {\n  type = \"node\"; extra = { script: args.slice(5).trim() };\n} else if (args.startsWith(\"claude:\")) {\n  type = \"claude_code\"; extra = { prompt: args.slice(7).trim() };\n} else if (args.startsWith(\"codex:\")) {\n  type = \"codex\"; extra = { prompt: args.slice(6).trim() };\n} else if (args.startsWith(\"ps:\")) {\n  extra = { script: args.slice(3).trim() };\n} else { extra = { script: args }; }\nreturn [{ json: { mission_id: m.mission_id, type, cwd: \"\", ...extra } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "e3000000-0000-0000-0000-000000000001",
+      "name": "Prepare Execution Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:7477/execute",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 920000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1100,
+        0
+      ],
+      "id": "e3000000-0000-0000-0000-000000000002",
+      "name": "Call Host Agent",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4rKTLCnetXR2Pgbk",
+          "name": "Host Agent Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\nconst resp = $json;\n\nconst maxRetries = m.max_retries ? Number(m.max_retries) : 3;\nconst retryCount = m.retry_count ? Number(m.retry_count) : 0;\n\nconst now = new Date();\nconst duration_ms = Math.abs(now - new Date(m.started_at || m.created_at));\n\n// A response with a numeric exitCode came from the agent itself.\n// Anything else (connection refused, timeout, non-2xx, etc.) is an HTTP-level\n// failure caught by the node's onError:continueErrorOutput setting.\nconst isAgentResponse = typeof resp.exitCode === \"number\";\nconst exitCode = isAgentResponse ? resp.exitCode : -1;\nconst stdout = isAgentResponse ? (resp.stdout || \"\") : \"\";\nconst stderr = isAgentResponse\n  ? (resp.stderr || \"\")\n  : (resp.error?.message || resp.message || JSON.stringify(resp).slice(0, 500) || \"Host agent unreachable\");\n\nlet status, last_error, result, notify_text, newRetryCount = retryCount;\n\nif (exitCode === 0) {\n  status = \"Completed\";\n  result = stdout.slice(0, 3500) || \"(no output)\";\n  last_error = \"\";\n  notify_text = `✅ Mission Completed\\n\\n— ${m.mission_id} · ${m.command} · ${duration_ms}ms\\n\\n${result}`;\n} else {\n  newRetryCount = retryCount + 1;\n  last_error = (stderr || `Exit code ${exitCode}`).slice(0, 1000);\n  result = \"\";\n  // Human approval is SINGLE-USE. Tapping Approve authorised one execution\n  // attempt at that moment -- not a standing licence to retry whenever the\n  // executor happens to come back.\n  //\n  // Retrying an approved mission is wrong two ways. Sending it back to 'Queued'\n  // re-gates it, re-prompting the human for the SAME destructive command every\n  // retry until they stop reading it. Keeping it 'Approved' is worse: it stays\n  // armed and fires the moment the Host Agent returns. A real near-miss: an\n  // approved `rm -rf` sat retrying against a downed agent and was saved only by\n  // exhausting max_retries before the agent was restarted.\n  //\n  // So: an approved mission that fails is Failed. The human re-issues if they\n  // still want it. Unapproved (Level A) missions retry freely as before.\n  if (m.pre_approved === true) {\n    status = \"Failed\";\n    notify_text = `❌ Approved mission failed — approval consumed\n\n— ${m.mission_id} · ${m.command}\n\n${last_error}\n\nApproval is single-use. Re-issue the command if you still want it.`;\n  } else if (newRetryCount < maxRetries) {\n    status = \"Queued\";\n    notify_text = `⚠️ Mission Failed — Retrying (${newRetryCount}/${maxRetries})\\n\\n— ${m.mission_id} · ${m.command}\\n\\n${last_error}`;\n  } else {\n    status = \"Failed\";\n    notify_text = `❌ Mission Failed (max retries reached)\\n\\n— ${m.mission_id} · ${m.command}\\n\\n${last_error}`;\n  }\n}\n\nreturn [{ json: {\n  ...m,\n  status,\n  retry_count: newRetryCount,\n  last_error,\n  result,\n  completed_at: (status === \"Completed\" || status === \"Failed\") ? now.toISOString() : \"\",\n  duration_ms,\n  notify_text\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "e3000000-0000-0000-0000-000000000003",
+      "name": "Finalize Outcome"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "mission_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.mission_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "={{ $json.status }}",
+            "retry_count": "={{ $json.retry_count }}",
+            "last_error": "={{ $json.last_error }}",
+            "result": "={{ $json.result }}",
+            "completed_at": "={{ $json.completed_at }}",
+            "duration_ms": "={{ $json.duration_ms }}",
+            "override": "={{ $json.override }}"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "retry_count",
+              "displayName": "retry_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_error",
+              "displayName": "last_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "completed_at",
+              "displayName": "completed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "override",
+              "displayName": "override",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000006",
+      "name": "Write Final Outcome"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Finalize Outcome').item.json.chat_id }}",
+        "text": "={{ $('Finalize Outcome').item.json.notify_text }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "e2000000-0000-0000-0000-000000000007",
+      "name": "Notify Outcome",
+      "webhookId": "6b6f6c8e-9d3a-4c2f-9a1e-2b7c8d4e5f6a",
+      "credentials": {
+        "telegramApi": {
+          "id": "z3sPuhr2cXvsENuN",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "decision_engine_001",
+          "mode": "list",
+          "cachedResultName": "DevOS - Decision Engine"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "mission_id": "={{ $('Pick Next Eligible Mission').item.json.mission_id }}",
+            "output": "",
+            "command": "={{ $('Pick Next Eligible Mission').item.json.command }}",
+            "arguments": "={{ $('Pick Next Eligible Mission').item.json.args_text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "mission_id",
+              "displayName": "mission_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "output",
+              "displayName": "output",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "command",
+              "displayName": "command",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "arguments",
+              "displayName": "arguments",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        880,
+        300
+      ],
+      "id": "qp_call_de",
+      "name": "Classify Before Execute",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\nconst v = $input.first().json;\n\n// FAIL CLOSED. If the Decision Engine did not return a usable verdict (node\n// errored, sub-workflow inactive, anything), we do NOT execute. An unreachable\n// gate must block, never wave through -- that is the whole point of the gate.\nlet gated = true;\nlet level = 'C';\nlet reason = 'Decision Engine returned no verdict - blocked for safety';\n\nif (m.pre_approved) {\n  // A human already approved this in Telegram.\n  gated = false;\n  level = 'HUMAN';\n  reason = 'Approved by operator';\n} else if (v && typeof v.decision_level === 'string') {\n  level = v.decision_level;\n  reason = v.reason || '';\n  gated = (v.action === 'pause') || (v.needs_approval === true);\n}\n\nreturn [{ json: { ...m, gated, decision_level: level, gate_reason: reason } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ],
+      "id": "qp_apply_gate",
+      "name": "Apply Gate"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "gate-cond-0001",
+              "leftValue": "={{ $json.gated }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1120,
+        300
+      ],
+      "id": "qp_needs_approval",
+      "name": "Needs Approval?"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2EOhTup2Imyr7hp3",
+          "mode": "list",
+          "cachedResultName": "missions"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "mission_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.mission_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "Pending Approval",
+            "last_error": "={{ $json.gate_reason }}"
+          },
+          "matchingColumns": [
+            "mission_id"
+          ],
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_error",
+              "displayName": "last_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1240,
+        220
+      ],
+      "id": "qp_mark_pending",
+      "name": "Mark Pending Approval",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "3laanh1PVOWeCkbz",
+          "mode": "list",
+          "cachedResultName": "settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "condition": "eq",
+              "keyValue": "queue_paused"
+            }
+          ]
+        },
+        "returnAll": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "position": [
+        -40,
+        0
+      ],
+      "id": "qp_getpause_001",
+      "name": "Get Pause Flag"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "785cc971-116d-4dce-83f0-e76b0ce7a5d1",
+              "leftValue": "={{ $json.value }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        120,
+        0
+      ],
+      "id": "qp_pausedif_001",
+      "name": "Queue Paused?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e7ded79d-187a-4d92-a5d6-df509ad71b15",
+              "leftValue": "={{ $('Pick Next Eligible Mission').item.json.pre_approved }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "qp_preapproved_001",
+      "name": "Pre-Approved?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Session Memory — a durable record of what each mission actually did, written\n// automatically when a mission reaches a terminal state.\n//\n// DELIBERATELY DETERMINISTIC. The obvious design is to ask the AI Reasoning\n// Service to summarise each run, but this OpenRouter account has no credit and\n// the free tier is rate-limited (~20/min, ~50/day) — an AI-written memory would\n// fail unpredictably and leave gaps in the record exactly when the system is\n// busiest. Everything below is derived from data already in hand, so it cannot\n// fail, cost anything, or be rate-limited. AI enrichment can be layered on top\n// later; it must never be the only path to a memory row.\n\nconst m = $('Finalize Outcome').item.json;\n\nconst outcome = String(m.status || '');\nconst durMs = Number(m.duration_ms) || 0;\nconst retries = Number(m.retry_count) || 0;\nconst args = String(m.arguments || '');\nconst stdout = String(m.result || '');\nconst stderr = String(m.last_error || '');\n\n// Runner is decided by the argument prefix in `Prepare Execution Request`;\n// derive it identically rather than guessing.\nlet runner = 'powershell';\nif (args.startsWith('git:')) runner = 'git';\nelse if (args.startsWith('node:')) runner = 'node';\nelse if (args.startsWith('claude:')) runner = 'claude_code';\nelse if (args.startsWith('ps:')) runner = 'powershell';\n\nfunction dur(ms) {\n  if (!ms) return 'unknown time';\n  if (ms < 1000) return ms + 'ms';\n  if (ms < 60000) return (ms / 1000).toFixed(1) + 's';\n  return Math.floor(ms / 60000) + 'm' + String(Math.round((ms % 60000) / 1000)).padStart(2, '0') + 's';\n}\n\nconst lines = stdout.split('\\n').map(l => l.trim()).filter(Boolean);\nconst key_output = lines.slice(0, 6).join('\\n').slice(0, 600);\n\nconst summary = runner + ' ' + (outcome === 'Completed' ? 'completed' : 'failed')\n  + ' in ' + dur(durMs)\n  + (lines.length ? ' — ' + lines[0].slice(0, 120) : ' — no output')\n  + (retries ? ' (after ' + retries + ' retr' + (retries === 1 ? 'y' : 'ies') + ')' : '');\n\n// Lessons: only facts observable from this run. No speculation.\nconst lessons = [];\nif (m.pre_approved === true) {\n  lessons.push('Required operator approval before running (Decision Engine held it).');\n}\nif (retries > 0) {\n  lessons.push('Needed ' + retries + ' retry/retries before reaching a terminal state.');\n}\nif (outcome !== 'Completed' && stderr) {\n  const firstErr = stderr.split('\\n').map(l => l.trim()).filter(Boolean)[0] || stderr;\n  lessons.push('Failure reason: ' + firstErr.slice(0, 200));\n  if (/timeout|timed out|ETIMEDOUT/i.test(stderr)) {\n    lessons.push('Timed out — raise timeoutMsByType.' + runner + ' in the Host Agent config, or split the work.');\n  }\n  if (/ENOENT|not recognized|command not found/i.test(stderr)) {\n    lessons.push('Command or binary not found — check the runner is installed and on PATH.');\n  }\n  if (/unreachable|ECONNREFUSED/i.test(stderr)) {\n    lessons.push('Host Agent was unreachable — nothing can execute while it is down.');\n  }\n}\nif (outcome === 'Completed' && !lines.length) {\n  lessons.push('Completed but produced NO output — verify the command actually does something.');\n}\nif (outcome === 'Completed' && durMs > 300000) {\n  lessons.push('Took over 5 minutes — consider a scheduled job rather than an interactive mission.');\n}\n\n// ---- ROUTING LOGGING SCHEMA (architecture implemented; selection logic NOT) ----\n// The routing policy requires every mission to record which provider/model ran it\n// and why. The SELECTOR does not exist yet — it depends on infrastructure that is\n// not configured (Claude Pro backend, CodeMeF API, codex login, time-window\n// switching). So this records the TRUTH as of today: the statically configured\n// provider/model, and a selection_reason that says it was static rather than\n// pretending a routing decision occurred. When the selector is implemented it\n// writes these same fields — no schema migration, no rewrite here.\nconst AI_RUNNERS = ['claude_code', 'cline', 'codex'];\nconst isAiRunner = AI_RUNNERS.includes(runner);\n\nlet cfgProvider = '', cfgModel = '';\ntry {\n  const cfg = $('Get Routing Config').all().map(i => i.json).filter(Boolean);\n  const g = k => { const r = cfg.find(x => String(x.key) === k); return r ? String(r.value || '') : ''; };\n  cfgProvider = g('provider');\n  cfgModel = g('model');\n} catch (e) { /* settings unreadable — leave empty rather than guess */ }\n\nconst provider = isAiRunner ? cfgProvider : '';\nconst model = isAiRunner ? cfgModel : '';\nconst selection_reason = isAiRunner\n  ? 'static config — operator-set via /provider and /model; automatic routing not implemented'\n  : 'n/a — local runner (' + runner + '), no AI provider involved';\n\n// No fallback chain exists yet, so there is nothing to record. Empty means\n// \"no fallback occurred\", which is accurate: a single attempt was made.\nconst fallback_events = '';\n\n// Token/cost are NOT exposed by any configured backend (Claude Code is a\n// subscription CLI; OpenRouter free models bill nothing). 0 here means UNKNOWN /\n// NOT METERED — /cost states this explicitly so 0 is never read as \"free\".\nconst tokens_in = 0, tokens_out = 0, cost_usd = 0;\n\nreturn [{ json: {\n  memory_id: 'MEM-' + Math.floor(100000 + Math.random() * 900000),\n  mission_id: m.mission_id,\n  command: String(m.command || ''),\n  args: args.slice(0, 400),\n  runner,\n  outcome,\n  duration_ms: durMs,\n  retries,\n  summary: summary.slice(0, 500),\n  key_output,\n  lessons: lessons.join(' | ').slice(0, 700),\n  project: String(m.project || ''),\n  created_at: new Date().toISOString(),\n  provider,\n  model,\n  selection_reason,\n  fallback_events,\n  tokens_in,\n  tokens_out,\n  cost_usd,\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "onError": "continueRegularOutput",
+      "position": [
+        1780,
+        180
+      ],
+      "id": "qp_mem_build_001",
+      "name": "Build Mission Memory"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2lJxAMAGBoU09r2m",
+          "mode": "list",
+          "cachedResultName": "mission_memory"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "memory_id"
+          ],
+          "schema": [
+            {
+              "id": "memory_id",
+              "displayName": "memory_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "mission_id",
+              "displayName": "mission_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "command",
+              "displayName": "command",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "args",
+              "displayName": "args",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "runner",
+              "displayName": "runner",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "outcome",
+              "displayName": "outcome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "project",
+              "displayName": "project",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "key_output",
+              "displayName": "key_output",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lessons",
+              "displayName": "lessons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "retries",
+              "displayName": "retries",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        2000,
+        180
+      ],
+      "id": "qp_mem_save_001",
+      "name": "Save Mission Memory"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "3laanh1PVOWeCkbz",
+          "mode": "list",
+          "cachedResultName": "settings"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "position": [
+        1780,
+        300
+      ],
+      "id": "qp_routing_cfg_001",
+      "name": "Get Routing Config"
     }
-   },
-   {
-    "parameters": {
-     "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\nconst resp = $json;\n\nconst maxRetries = m.max_retries ? Number(m.max_retries) : 3;\nconst retryCount = m.retry_count ? Number(m.retry_count) : 0;\n\nconst now = new Date();\nconst duration_ms = Math.abs(now - new Date(m.started_at || m.created_at));\n\n// A response with a numeric exitCode came from the agent itself.\n// Anything else (connection refused, timeout, non-2xx, etc.) is an HTTP-level\n// failure caught by the node's onError:continueErrorOutput setting.\nconst isAgentResponse = typeof resp.exitCode === \"number\";\nconst exitCode = isAgentResponse ? resp.exitCode : -1;\nconst stdout = isAgentResponse ? (resp.stdout || \"\") : \"\";\nconst stderr = isAgentResponse\n  ? (resp.stderr || \"\")\n  : (resp.error?.message || resp.message || JSON.stringify(resp).slice(0, 500) || \"Host agent unreachable\");\n\nlet status, last_error, result, notify_text, newRetryCount = retryCount;\n\nif (exitCode === 0) {\n  status = \"Completed\";\n  result = stdout.slice(0, 3500) || \"(no output)\";\n  last_error = \"\";\n  notify_text = `\u2705 Mission Completed\\n\\n\u2014 ${m.mission_id} \u00b7 ${m.command} \u00b7 ${duration_ms}ms\\n\\n${result}`;\n} else {\n  newRetryCount = retryCount + 1;\n  last_error = (stderr || `Exit code ${exitCode}`).slice(0, 1000);\n  result = \"\";\n  // Human approval is SINGLE-USE. Tapping Approve authorised one execution\n  // attempt at that moment -- not a standing licence to retry whenever the\n  // executor happens to come back.\n  //\n  // Retrying an approved mission is wrong two ways. Sending it back to 'Queued'\n  // re-gates it, re-prompting the human for the SAME destructive command every\n  // retry until they stop reading it. Keeping it 'Approved' is worse: it stays\n  // armed and fires the moment the Host Agent returns. A real near-miss: an\n  // approved `rm -rf` sat retrying against a downed agent and was saved only by\n  // exhausting max_retries before the agent was restarted.\n  //\n  // So: an approved mission that fails is Failed. The human re-issues if they\n  // still want it. Unapproved (Level A) missions retry freely as before.\n  if (m.pre_approved === true) {\n    status = \"Failed\";\n    notify_text = `\u274c Approved mission failed \u2014 approval consumed\n\n\u2014 ${m.mission_id} \u00b7 ${m.command}\n\n${last_error}\n\nApproval is single-use. Re-issue the command if you still want it.`;\n  } else if (newRetryCount < maxRetries) {\n    status = \"Queued\";\n    notify_text = `\u26a0\ufe0f Mission Failed \u2014 Retrying (${newRetryCount}/${maxRetries})\\n\\n\u2014 ${m.mission_id} \u00b7 ${m.command}\\n\\n${last_error}`;\n  } else {\n    status = \"Failed\";\n    notify_text = `\u274c Mission Failed (max retries reached)\\n\\n\u2014 ${m.mission_id} \u00b7 ${m.command}\\n\\n${last_error}`;\n  }\n}\n\nreturn [{ json: {\n  ...m,\n  status,\n  retry_count: newRetryCount,\n  last_error,\n  result,\n  completed_at: (status === \"Completed\" || status === \"Failed\") ? now.toISOString() : \"\",\n  duration_ms,\n  notify_text\n} }];"
-    },
-    "type": "n8n-nodes-base.code",
-    "typeVersion": 2,
-    "position": [
-     1320,
-     0
-    ],
-    "id": "e3000000-0000-0000-0000-000000000003",
-    "name": "Finalize Outcome"
-   },
-   {
-    "parameters": {
-     "resource": "row",
-     "operation": "update",
-     "dataTableId": {
-      "__rl": true,
-      "value": "2EOhTup2Imyr7hp3",
-      "mode": "list",
-      "cachedResultName": "missions",
-      "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
-     },
-     "matchType": "anyCondition",
-     "filters": {
-      "conditions": [
-       {
-        "keyName": "mission_id",
-        "condition": "eq",
-        "keyValue": "={{ $json.mission_id }}"
-       }
-      ]
-     },
-     "columns": {
-      "mappingMode": "defineBelow",
-      "value": {
-       "status": "={{ $json.status }}",
-       "retry_count": "={{ $json.retry_count }}",
-       "last_error": "={{ $json.last_error }}",
-       "result": "={{ $json.result }}",
-       "completed_at": "={{ $json.completed_at }}",
-       "duration_ms": "={{ $json.duration_ms }}",
-       "override": "={{ $json.override }}"
-      },
-      "schema": [
-       {
-        "id": "status",
-        "displayName": "status",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "retry_count",
-        "displayName": "retry_count",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "number",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "last_error",
-        "displayName": "last_error",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "result",
-        "displayName": "result",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "completed_at",
-        "displayName": "completed_at",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "duration_ms",
-        "displayName": "duration_ms",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "number",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "override",
-        "displayName": "override",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "boolean",
-        "readOnly": false,
-        "removed": false
-       }
-      ],
-      "attemptToConvertTypes": false,
-      "convertFieldsToString": false
-     },
-     "options": {}
-    },
-    "type": "n8n-nodes-base.dataTable",
-    "typeVersion": 1.1,
-    "position": [
-     1100,
-     0
-    ],
-    "id": "e2000000-0000-0000-0000-000000000006",
-    "name": "Write Final Outcome"
-   },
-   {
-    "parameters": {
-     "chatId": "={{ $('Finalize Outcome').item.json.chat_id }}",
-     "text": "={{ $('Finalize Outcome').item.json.notify_text }}",
-     "additionalFields": {}
-    },
-    "type": "n8n-nodes-base.telegram",
-    "typeVersion": 1.2,
-    "position": [
-     1320,
-     0
-    ],
-    "id": "e2000000-0000-0000-0000-000000000007",
-    "name": "Notify Outcome",
-    "webhookId": "6b6f6c8e-9d3a-4c2f-9a1e-2b7c8d4e5f6a",
-    "credentials": {
-     "telegramApi": {
-      "id": "z3sPuhr2cXvsENuN",
-      "name": "Telegram account"
-     }
-    },
-    "onError": "continueRegularOutput"
-   },
-   {
-    "parameters": {
-     "source": "database",
-     "workflowId": {
-      "__rl": true,
-      "value": "decision_engine_001",
-      "mode": "list",
-      "cachedResultName": "DevOS - Decision Engine"
-     },
-     "workflowInputs": {
-      "mappingMode": "defineBelow",
-      "value": {
-       "mission_id": "={{ $('Pick Next Eligible Mission').item.json.mission_id }}",
-       "output": "",
-       "command": "={{ $('Pick Next Eligible Mission').item.json.command }}",
-       "arguments": "={{ $('Pick Next Eligible Mission').item.json.args_text }}"
-      },
-      "matchingColumns": [],
-      "schema": [
-       {
-        "id": "mission_id",
-        "displayName": "mission_id",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "canBeUsedToMatch": true,
-        "type": "string"
-       },
-       {
-        "id": "output",
-        "displayName": "output",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "canBeUsedToMatch": true,
-        "type": "string"
-       },
-       {
-        "id": "command",
-        "displayName": "command",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "canBeUsedToMatch": true,
-        "type": "string"
-       },
-       {
-        "id": "arguments",
-        "displayName": "arguments",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "canBeUsedToMatch": true,
-        "type": "string"
-       }
-      ],
-      "attemptToConvertTypes": false,
-      "convertFieldsToString": true
-     },
-     "mode": "once",
-     "options": {}
-    },
-    "type": "n8n-nodes-base.executeWorkflow",
-    "typeVersion": 1.3,
-    "position": [
-     880,
-     300
-    ],
-    "id": "qp_call_de",
-    "name": "Classify Before Execute",
-    "onError": "continueRegularOutput",
-    "alwaysOutputData": true
-   },
-   {
-    "parameters": {
-     "jsCode": "const m = $('Pick Next Eligible Mission').item.json;\nconst v = $input.first().json;\n\n// FAIL CLOSED. If the Decision Engine did not return a usable verdict (node\n// errored, sub-workflow inactive, anything), we do NOT execute. An unreachable\n// gate must block, never wave through -- that is the whole point of the gate.\nlet gated = true;\nlet level = 'C';\nlet reason = 'Decision Engine returned no verdict - blocked for safety';\n\nif (m.pre_approved) {\n  // A human already approved this in Telegram.\n  gated = false;\n  level = 'HUMAN';\n  reason = 'Approved by operator';\n} else if (v && typeof v.decision_level === 'string') {\n  level = v.decision_level;\n  reason = v.reason || '';\n  gated = (v.action === 'pause') || (v.needs_approval === true);\n}\n\nreturn [{ json: { ...m, gated, decision_level: level, gate_reason: reason } }];"
-    },
-    "type": "n8n-nodes-base.code",
-    "typeVersion": 2,
-    "position": [
-     1000,
-     300
-    ],
-    "id": "qp_apply_gate",
-    "name": "Apply Gate"
-   },
-   {
-    "parameters": {
-     "conditions": {
-      "options": {
-       "caseSensitive": true,
-       "leftValue": "",
-       "typeValidation": "strict",
-       "version": 3
-      },
-      "conditions": [
-       {
-        "id": "gate-cond-0001",
-        "leftValue": "={{ $json.gated }}",
-        "rightValue": true,
-        "operator": {
-         "type": "boolean",
-         "operation": "equals"
-        }
-       }
-      ],
-      "combinator": "and"
-     },
-     "looseTypeValidation": false,
-     "options": {}
-    },
-    "type": "n8n-nodes-base.if",
-    "typeVersion": 2.3,
-    "position": [
-     1120,
-     300
-    ],
-    "id": "qp_needs_approval",
-    "name": "Needs Approval?"
-   },
-   {
-    "parameters": {
-     "resource": "row",
-     "operation": "update",
-     "dataTableId": {
-      "__rl": true,
-      "value": "2EOhTup2Imyr7hp3",
-      "mode": "list",
-      "cachedResultName": "missions"
-     },
-     "matchType": "allConditions",
-     "filters": {
-      "conditions": [
-       {
-        "keyName": "mission_id",
-        "condition": "eq",
-        "keyValue": "={{ $json.mission_id }}"
-       }
-      ]
-     },
-     "columns": {
-      "mappingMode": "defineBelow",
-      "value": {
-       "status": "Pending Approval",
-       "last_error": "={{ $json.gate_reason }}"
-      },
-      "matchingColumns": [
-       "mission_id"
-      ],
-      "schema": [
-       {
-        "id": "status",
-        "displayName": "status",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "last_error",
-        "displayName": "last_error",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       }
-      ]
-     },
-     "options": {}
-    },
-    "type": "n8n-nodes-base.dataTable",
-    "typeVersion": 1.1,
-    "position": [
-     1240,
-     220
-    ],
-    "id": "qp_mark_pending",
-    "name": "Mark Pending Approval",
-    "onError": "continueRegularOutput"
-   },
-   {
-    "parameters": {
-     "resource": "row",
-     "operation": "get",
-     "dataTableId": {
-      "__rl": true,
-      "value": "3laanh1PVOWeCkbz",
-      "mode": "list",
-      "cachedResultName": "settings"
-     },
-     "matchType": "allConditions",
-     "filters": {
-      "conditions": [
-       {
-        "keyName": "key",
-        "condition": "eq",
-        "keyValue": "queue_paused"
-       }
-      ]
-     },
-     "returnAll": false,
-     "options": {}
-    },
-    "type": "n8n-nodes-base.dataTable",
-    "typeVersion": 1.1,
-    "onError": "continueRegularOutput",
-    "alwaysOutputData": true,
-    "position": [
-     -40,
-     0
-    ],
-    "id": "qp_getpause_001",
-    "name": "Get Pause Flag"
-   },
-   {
-    "parameters": {
-     "conditions": {
-      "options": {
-       "caseSensitive": true,
-       "leftValue": "",
-       "typeValidation": "loose",
-       "version": 2
-      },
-      "conditions": [
-       {
-        "id": "785cc971-116d-4dce-83f0-e76b0ce7a5d1",
-        "leftValue": "={{ $json.value }}",
-        "rightValue": "true",
-        "operator": {
-         "type": "string",
-         "operation": "equals"
-        }
-       }
-      ],
-      "combinator": "and"
-     },
-     "options": {}
-    },
-    "type": "n8n-nodes-base.if",
-    "typeVersion": 2.2,
-    "position": [
-     120,
-     0
-    ],
-    "id": "qp_pausedif_001",
-    "name": "Queue Paused?"
-   },
-   {
-    "parameters": {
-     "conditions": {
-      "options": {
-       "caseSensitive": true,
-       "leftValue": "",
-       "typeValidation": "loose",
-       "version": 2
-      },
-      "conditions": [
-       {
-        "id": "e7ded79d-187a-4d92-a5d6-df509ad71b15",
-        "leftValue": "={{ $('Pick Next Eligible Mission').item.json.pre_approved }}",
-        "rightValue": true,
-        "operator": {
-         "type": "boolean",
-         "operation": "true",
-         "singleValue": true
-        }
-       }
-      ],
-      "combinator": "and"
-     },
-     "options": {}
-    },
-    "type": "n8n-nodes-base.if",
-    "typeVersion": 2.2,
-    "position": [
-     660,
-     0
-    ],
-    "id": "qp_preapproved_001",
-    "name": "Pre-Approved?"
-   },
-   {
-    "parameters": {
-     "jsCode": "// Session Memory \u2014 a durable record of what each mission actually did, written\n// automatically when a mission reaches a terminal state.\n//\n// DELIBERATELY DETERMINISTIC. The obvious design is to ask the AI Reasoning\n// Service to summarise each run, but this OpenRouter account has no credit and\n// the free tier is rate-limited (~20/min, ~50/day) \u2014 an AI-written memory would\n// fail unpredictably and leave gaps in the record exactly when the system is\n// busiest. Everything below is derived from data already in hand, so it cannot\n// fail, cost anything, or be rate-limited. AI enrichment can be layered on top\n// later; it must never be the only path to a memory row.\n\nconst m = $('Finalize Outcome').item.json;\n\nconst outcome = String(m.status || '');\nconst durMs = Number(m.duration_ms) || 0;\nconst retries = Number(m.retry_count) || 0;\nconst args = String(m.arguments || '');\nconst stdout = String(m.result || '');\nconst stderr = String(m.last_error || '');\n\n// Runner is decided by the argument prefix in `Prepare Execution Request`;\n// derive it identically rather than guessing.\nlet runner = 'powershell';\nif (args.startsWith('git:')) runner = 'git';\nelse if (args.startsWith('node:')) runner = 'node';\nelse if (args.startsWith('claude:')) runner = 'claude_code';\nelse if (args.startsWith('ps:')) runner = 'powershell';\n\nfunction dur(ms) {\n  if (!ms) return 'unknown time';\n  if (ms < 1000) return ms + 'ms';\n  if (ms < 60000) return (ms / 1000).toFixed(1) + 's';\n  return Math.floor(ms / 60000) + 'm' + String(Math.round((ms % 60000) / 1000)).padStart(2, '0') + 's';\n}\n\nconst lines = stdout.split('\\n').map(l => l.trim()).filter(Boolean);\nconst key_output = lines.slice(0, 6).join('\\n').slice(0, 600);\n\nconst summary = runner + ' ' + (outcome === 'Completed' ? 'completed' : 'failed')\n  + ' in ' + dur(durMs)\n  + (lines.length ? ' \u2014 ' + lines[0].slice(0, 120) : ' \u2014 no output')\n  + (retries ? ' (after ' + retries + ' retr' + (retries === 1 ? 'y' : 'ies') + ')' : '');\n\n// Lessons: only facts observable from this run. No speculation.\nconst lessons = [];\nif (m.pre_approved === true) {\n  lessons.push('Required operator approval before running (Decision Engine held it).');\n}\nif (retries > 0) {\n  lessons.push('Needed ' + retries + ' retry/retries before reaching a terminal state.');\n}\nif (outcome !== 'Completed' && stderr) {\n  const firstErr = stderr.split('\\n').map(l => l.trim()).filter(Boolean)[0] || stderr;\n  lessons.push('Failure reason: ' + firstErr.slice(0, 200));\n  if (/timeout|timed out|ETIMEDOUT/i.test(stderr)) {\n    lessons.push('Timed out \u2014 raise timeoutMsByType.' + runner + ' in the Host Agent config, or split the work.');\n  }\n  if (/ENOENT|not recognized|command not found/i.test(stderr)) {\n    lessons.push('Command or binary not found \u2014 check the runner is installed and on PATH.');\n  }\n  if (/unreachable|ECONNREFUSED/i.test(stderr)) {\n    lessons.push('Host Agent was unreachable \u2014 nothing can execute while it is down.');\n  }\n}\nif (outcome === 'Completed' && !lines.length) {\n  lessons.push('Completed but produced NO output \u2014 verify the command actually does something.');\n}\nif (outcome === 'Completed' && durMs > 300000) {\n  lessons.push('Took over 5 minutes \u2014 consider a scheduled job rather than an interactive mission.');\n}\n\n// ---- ROUTING LOGGING SCHEMA (architecture implemented; selection logic NOT) ----\n// The routing policy requires every mission to record which provider/model ran it\n// and why. The SELECTOR does not exist yet \u2014 it depends on infrastructure that is\n// not configured (Claude Pro backend, CodeMeF API, codex login, time-window\n// switching). So this records the TRUTH as of today: the statically configured\n// provider/model, and a selection_reason that says it was static rather than\n// pretending a routing decision occurred. When the selector is implemented it\n// writes these same fields \u2014 no schema migration, no rewrite here.\nconst AI_RUNNERS = ['claude_code', 'cline', 'codex'];\nconst isAiRunner = AI_RUNNERS.includes(runner);\n\nlet cfgProvider = '', cfgModel = '';\ntry {\n  const cfg = $('Get Routing Config').all().map(i => i.json).filter(Boolean);\n  const g = k => { const r = cfg.find(x => String(x.key) === k); return r ? String(r.value || '') : ''; };\n  cfgProvider = g('provider');\n  cfgModel = g('model');\n} catch (e) { /* settings unreadable \u2014 leave empty rather than guess */ }\n\nconst provider = isAiRunner ? cfgProvider : '';\nconst model = isAiRunner ? cfgModel : '';\nconst selection_reason = isAiRunner\n  ? 'static config \u2014 operator-set via /provider and /model; automatic routing not implemented'\n  : 'n/a \u2014 local runner (' + runner + '), no AI provider involved';\n\n// No fallback chain exists yet, so there is nothing to record. Empty means\n// \"no fallback occurred\", which is accurate: a single attempt was made.\nconst fallback_events = '';\n\n// Token/cost are NOT exposed by any configured backend (Claude Code is a\n// subscription CLI; OpenRouter free models bill nothing). 0 here means UNKNOWN /\n// NOT METERED \u2014 /cost states this explicitly so 0 is never read as \"free\".\nconst tokens_in = 0, tokens_out = 0, cost_usd = 0;\n\nreturn [{ json: {\n  memory_id: 'MEM-' + Math.floor(100000 + Math.random() * 900000),\n  mission_id: m.mission_id,\n  command: String(m.command || ''),\n  args: args.slice(0, 400),\n  runner,\n  outcome,\n  duration_ms: durMs,\n  retries,\n  summary: summary.slice(0, 500),\n  key_output,\n  lessons: lessons.join(' | ').slice(0, 700),\n  project: String(m.project || ''),\n  created_at: new Date().toISOString(),\n  provider,\n  model,\n  selection_reason,\n  fallback_events,\n  tokens_in,\n  tokens_out,\n  cost_usd,\n} }];"
-    },
-    "type": "n8n-nodes-base.code",
-    "typeVersion": 2,
-    "onError": "continueRegularOutput",
-    "position": [
-     1780,
-     180
-    ],
-    "id": "qp_mem_build_001",
-    "name": "Build Mission Memory"
-   },
-   {
-    "parameters": {
-     "resource": "row",
-     "operation": "insert",
-     "dataTableId": {
-      "__rl": true,
-      "value": "2lJxAMAGBoU09r2m",
-      "mode": "list",
-      "cachedResultName": "mission_memory"
-     },
-     "columns": {
-      "mappingMode": "autoMapInputData",
-      "value": {},
-      "matchingColumns": [
-       "memory_id"
-      ],
-      "schema": [
-       {
-        "id": "memory_id",
-        "displayName": "memory_id",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "mission_id",
-        "displayName": "mission_id",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "command",
-        "displayName": "command",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "args",
-        "displayName": "args",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "runner",
-        "displayName": "runner",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "outcome",
-        "displayName": "outcome",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "project",
-        "displayName": "project",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "summary",
-        "displayName": "summary",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "key_output",
-        "displayName": "key_output",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "lessons",
-        "displayName": "lessons",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "created_at",
-        "displayName": "created_at",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "string",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "duration_ms",
-        "displayName": "duration_ms",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "number",
-        "readOnly": false,
-        "removed": false
-       },
-       {
-        "id": "retries",
-        "displayName": "retries",
-        "required": false,
-        "defaultMatch": false,
-        "display": true,
-        "type": "number",
-        "readOnly": false,
-        "removed": false
-       }
-      ],
-      "attemptToConvertTypes": false,
-      "convertFieldsToString": false
-     },
-     "options": {}
-    },
-    "type": "n8n-nodes-base.dataTable",
-    "typeVersion": 1.1,
-    "onError": "continueRegularOutput",
-    "position": [
-     2000,
-     180
-    ],
-    "id": "qp_mem_save_001",
-    "name": "Save Mission Memory"
-   },
-   {
-    "parameters": {
-     "resource": "row",
-     "operation": "get",
-     "dataTableId": {
-      "__rl": true,
-      "value": "3laanh1PVOWeCkbz",
-      "mode": "list",
-      "cachedResultName": "settings"
-     },
-     "matchType": "anyCondition",
-     "filters": {},
-     "returnAll": true,
-     "options": {}
-    },
-    "type": "n8n-nodes-base.dataTable",
-    "typeVersion": 1.1,
-    "onError": "continueRegularOutput",
-    "alwaysOutputData": true,
-    "position": [
-     1780,
-     300
-    ],
-    "id": "qp_routing_cfg_001",
-    "name": "Get Routing Config"
-   }
   ],
   "connections": {
-   "Every Minute": {
-    "main": [
-     [
-      {
-       "node": "Get Pause Flag",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Get All Missions": {
-    "main": [
-     [
-      {
-       "node": "Pick Next Eligible Mission",
-       "type": "main",
-       "index": 0
-      },
-      {
-       "node": "Reap Stale Missions",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Reap Stale Missions": {
-    "main": [
-     [
-      {
-       "node": "Recover Orphans",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Pick Next Eligible Mission": {
-    "main": [
-     [
-      {
-       "node": "Mark Processing",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Mark Processing": {
-    "main": [
-     [
-      {
-       "node": "Pre-Approved?",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Prepare Execution Request": {
-    "main": [
-     [
-      {
-       "node": "Call Host Agent",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Call Host Agent": {
-    "main": [
-     [
-      {
-       "node": "Finalize Outcome",
-       "type": "main",
-       "index": 0
-      }
-     ],
-     [
-      {
-       "node": "Finalize Outcome",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Finalize Outcome": {
-    "main": [
-     [
-      {
-       "node": "Write Final Outcome",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Write Final Outcome": {
-    "main": [
-     [
-      {
-       "node": "Get Routing Config",
-       "type": "main",
-       "index": 0
-      },
-      {
-       "node": "Notify Outcome",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Classify Before Execute": {
-    "main": [
-     [
-      {
-       "node": "Apply Gate",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Apply Gate": {
-    "main": [
-     [
-      {
-       "node": "Needs Approval?",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Needs Approval?": {
-    "main": [
-     [
-      {
-       "node": "Mark Pending Approval",
-       "type": "main",
-       "index": 0
-      }
-     ],
-     [
-      {
-       "node": "Prepare Execution Request",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Mark Pending Approval": {
-    "main": [
-     []
-    ]
-   },
-   "Get Pause Flag": {
-    "main": [
-     [
-      {
-       "node": "Queue Paused?",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Queue Paused?": {
-    "main": [
-     [],
-     [
-      {
-       "node": "Get All Missions",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Pre-Approved?": {
-    "main": [
-     [
-      {
-       "node": "Prepare Execution Request",
-       "type": "main",
-       "index": 0
-      }
-     ],
-     [
-      {
-       "node": "Classify Before Execute",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Build Mission Memory": {
-    "main": [
-     [
-      {
-       "node": "Save Mission Memory",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   },
-   "Get Routing Config": {
-    "main": [
-     [
-      {
-       "node": "Build Mission Memory",
-       "type": "main",
-       "index": 0
-      }
-     ]
-    ]
-   }
+    "Every Minute": {
+      "main": [
+        [
+          {
+            "node": "Get Pause Flag",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Missions": {
+      "main": [
+        [
+          {
+            "node": "Pick Next Eligible Mission",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Reap Stale Missions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reap Stale Missions": {
+      "main": [
+        [
+          {
+            "node": "Recover Orphans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Next Eligible Mission": {
+      "main": [
+        [
+          {
+            "node": "Mark Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Processing": {
+      "main": [
+        [
+          {
+            "node": "Pre-Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Execution Request": {
+      "main": [
+        [
+          {
+            "node": "Call Host Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Host Agent": {
+      "main": [
+        [
+          {
+            "node": "Finalize Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize Outcome": {
+      "main": [
+        [
+          {
+            "node": "Write Final Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Final Outcome": {
+      "main": [
+        [
+          {
+            "node": "Get Routing Config",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Before Execute": {
+      "main": [
+        [
+          {
+            "node": "Apply Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Gate": {
+      "main": [
+        [
+          {
+            "node": "Needs Approval?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Approval?": {
+      "main": [
+        [
+          {
+            "node": "Mark Pending Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Execution Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Pending Approval": {
+      "main": [
+        []
+      ]
+    },
+    "Get Pause Flag": {
+      "main": [
+        [
+          {
+            "node": "Queue Paused?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue Paused?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Get All Missions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pre-Approved?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Execution Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Before Execute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Mission Memory": {
+      "main": [
+        [
+          {
+            "node": "Save Mission Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Routing Config": {
+      "main": [
+        [
+          {
+            "node": "Build Mission Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "46XH9LVBikCVx8Pf"
+  },
+  "staticData": {
+    "node:Every Minute": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
+  "meta": null,
   "nodeGroups": [],
-  "authors": "Rizvee Ahmed",
-  "name": null,
-  "description": null,
-  "autosaved": false,
-  "workflowPublishHistory": [
-   {
-    "createdAt": "2026-07-19T06:10:06.477Z",
-    "id": 78,
-    "workflowId": "5tciQaZn57gBfGzT",
-    "versionId": "be80b24e-d77e-4e78-b622-02fad0584f0e",
-    "event": "activated",
-    "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
-   },
-   {
-    "createdAt": "2026-07-19T06:10:06.440Z",
-    "id": 77,
-    "workflowId": "5tciQaZn57gBfGzT",
-    "versionId": "be80b24e-d77e-4e78-b622-02fad0584f0e",
-    "event": "deactivated",
-    "userId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
-   }
-  ]
- }
+  "pinData": null,
+  "versionId": "be80b24e-d77e-4e78-b622-02fad0584f0e",
+  "activeVersionId": "be80b24e-d77e-4e78-b622-02fad0584f0e",
+  "versionCounter": 18,
+  "triggerCount": 1,
+  "sourceWorkflowId": null,
+  "tags": []
 }

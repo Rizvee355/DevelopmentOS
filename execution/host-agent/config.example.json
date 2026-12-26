@@ -2,12 +2,13 @@
   "port": 7477,
   "bindHost": "127.0.0.1",
   "token": "REPLACE_ME__64_HEX_CHARS__SEE_README",
-  "allowedRoot": "D:\\AI\\AI-OS\\Products",
+  "allowedRoot": "C:\\path\\to\\your\\projects",
   "timeoutMs": 120000,
   "timeoutMsByType": {
     "codex": 900000,
     "claude_code": 900000,
-    "cline": 900000
+    "cline": 900000,
+    "agy": 900000
   },
   "timeoutPolicy": {
     "defaultMinutes": 15,
@@ -20,8 +21,18 @@
       "/research": 60
     }
   },
-  "claudeCli": "D:\\NodeJS\\npm-global\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
-  "clineEntry": "D:\\NodeJS\\npm-global\\node_modules\\cline\\bin\\cline",
-  "codexCli": "C:\\Users\\HP\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
-  "codexEntry": "D:\\NodeJS\\npm-global\\node_modules\\@openai\\codex\\bin\\codex.js"
+  "maxHeavyConcurrent": 1,
+  "minFreeMbForHeavy": 800,
+  "stopGraceMs": 8000,
+  "heavyTypes": [
+    "claude_code",
+    "codex",
+    "cline",
+    "agy"
+  ],
+  "claudeCli": "claude",
+  "clineEntry": "",
+  "codexCli": "codex",
+  "codexEntry": "",
+  "agyCli": ""
 }

@@ -1,0 +1,4 @@
+{
+  "allowed_ids": [],
+  "_comment": "Reference template only. Live Telegram authorization is enforced in workflows/wf_main_v2.json (Authentication & Basic Parser). Run `node scripts/configure-workflows.js` or set DEVOS_TELEGRAM_USER_ID in your .env before importing workflows."
+}

@@ -11,12 +11,14 @@
 const fs = require('fs');
 const http = require('http');
 
-const N8N_KEY = fs.readFileSync('D:\\n8n-native\\.n8n-api-key', 'utf8').trim();
-const QP_ID = '5tciQaZn57gBfGzT';
+const N8N_BASE = (process.env.N8N_BASE_URL || 'http://127.0.0.1:5678').replace(/\/$/, '');
+const N8N_KEY = process.env.N8N_API_KEY
+  || (process.env.N8N_API_KEY_FILE ? fs.readFileSync(process.env.N8N_API_KEY_FILE, 'utf8').trim() : '');
+const QP_ID = process.env.DEVOS_QP_WORKFLOW_ID || '5tciQaZn57gBfGzT';
 
 function n8nGet(p) {
   return new Promise((resolve, reject) => {
-    http.get(`http://127.0.0.1:5678/api/v1${p}`, { headers: { 'X-N8N-API-KEY': N8N_KEY } }, (res) => {
+    http.get(`${N8N_BASE}/api/v1${p}`, { headers: { 'X-N8N-API-KEY': N8N_KEY } }, (res) => {
       let body = '';
       res.on('data', (d) => { body += d; });
       res.on('end', () => resolve(JSON.parse(body)));

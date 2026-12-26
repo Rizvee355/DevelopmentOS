@@ -33,7 +33,7 @@
     },
     {
       "parameters": {
-        "chatId": "1980231019",
+        "chatId": "={{ $env.DEVOS_TELEGRAM_USER_ID || 'REPLACE_WITH_YOUR_TELEGRAM_USER_ID' }}",
         "text": "={{ $json.text }}",
         "additionalFields": {}
       },
@@ -90,109 +90,5 @@
   "versionCounter": 2,
   "triggerCount": 0,
   "sourceWorkflowId": null,
-  "shared": [
-    {
-      "updatedAt": "2026-07-15T05:52:14.953Z",
-      "createdAt": "2026-07-15T05:52:14.953Z",
-      "role": "workflow:owner",
-      "workflowId": "46XH9LVBikCVx8Pf",
-      "projectId": "5871NjOkq88dANw1",
-      "project": {
-        "updatedAt": "2026-07-15T06:15:12.314Z",
-        "createdAt": "2026-07-15T05:50:12.060Z",
-        "id": "5871NjOkq88dANw1",
-        "name": "Rizvee Ahmed <rizveeahmed08@gmail.com>",
-        "type": "personal",
-        "icon": null,
-        "description": null,
-        "customTelemetryTags": [],
-        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
-      }
-    }
-  ],
-  "tags": [],
-  "activeVersion": {
-    "updatedAt": "2026-07-15T06:22:35.507Z",
-    "createdAt": "2026-07-15T06:22:35.507Z",
-    "versionId": "f1b3da13-af6c-4668-a8b3-077cccfccf32",
-    "workflowId": "46XH9LVBikCVx8Pf",
-    "nodes": [
-      {
-        "parameters": {},
-        "type": "n8n-nodes-base.errorTrigger",
-        "typeVersion": 1,
-        "position": [
-          0,
-          0
-        ],
-        "id": "e1000000-0000-0000-0000-000000000001",
-        "name": "Error Trigger"
-      },
-      {
-        "parameters": {
-          "jsCode": "const execId = $json.execution && $json.execution.id ? $json.execution.id : 'unknown';\nconst wfName = $json.workflow && $json.workflow.name ? $json.workflow.name : 'unknown';\nconst text = `Mission Failed\\n\\nWorkflow: ${wfName}\\nReference: exec-${execId}`;\nreturn [{ json: { text } }];"
-        },
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          220,
-          0
-        ],
-        "id": "e1000000-0000-0000-0000-000000000002",
-        "name": "Build Failure Message"
-      },
-      {
-        "parameters": {
-          "chatId": "1980231019",
-          "text": "={{ $json.text }}",
-          "additionalFields": {}
-        },
-        "type": "n8n-nodes-base.telegram",
-        "typeVersion": 1.2,
-        "position": [
-          440,
-          0
-        ],
-        "id": "e1000000-0000-0000-0000-000000000003",
-        "name": "Send Failure Reply",
-        "credentials": {
-          "telegramApi": {
-            "id": "z3sPuhr2cXvsENuN",
-            "name": "Telegram account"
-          }
-        },
-        "webhookId": "2c2a44c5-a217-4a45-91ca-91809626c0f3"
-      }
-    ],
-    "connections": {
-      "Error Trigger": {
-        "main": [
-          [
-            {
-              "node": "Build Failure Message",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Build Failure Message": {
-        "main": [
-          [
-            {
-              "node": "Send Failure Reply",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      }
-    },
-    "nodeGroups": [],
-    "authors": "Rizvee Ahmed",
-    "name": null,
-    "description": null,
-    "autosaved": false,
-    "workflowPublishHistory": []
-  }
+  "tags": []
 }

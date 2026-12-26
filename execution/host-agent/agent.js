@@ -73,7 +73,8 @@ function killTree(child) {
   }
 }
 
-const CONFIG = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+const CONFIG_PATH = process.env.HOST_AGENT_CONFIG || path.join(__dirname, 'config.json');
+const CONFIG = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
 // HOST_AGENT_PORT / HOST_AGENT_STATE_DIR exist only so tests can run an isolated second agent.
 const PORT = Number(process.env.HOST_AGENT_PORT) || CONFIG.port;
 const BIND_HOST = CONFIG.bindHost || '127.0.0.1';
@@ -97,6 +98,8 @@ if (typeof TOKEN !== 'string' || TOKEN.trim() === '' || TOKEN === PLACEHOLDER_TO
   );
 }
 const ALLOWED_ROOT = path.resolve(CONFIG.allowedRoot);
+const DEFAULT_AGY_CLI = process.env.DEVOS_AGY_CLI
+  || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : 'agy');
 
 // ---------------------------------------------------------------------------
 // WORKER LIFECYCLE (2026-09-27)
@@ -594,7 +597,7 @@ const RUNNERS = {
     if (a._resumeSession) args.push('--conversation', String(a._resumeSession));
     if (a.agy_project) args.push('--project', String(a.agy_project));
     if (a.agy_model) args.push('--model', String(a.agy_model));
-    return [CONFIG.agyCli || 'C:\\Users\\HP\\AppData\\Local\\agy\\bin\\agy.exe', args];
+    return [CONFIG.agyCli || DEFAULT_AGY_CLI, args];
   },
 };
 
@@ -607,7 +610,7 @@ const PROBES = {
   claude_code: () => [CONFIG.claudeCli, ['--version']],
   cline: () => [process.execPath, [CONFIG.clineEntry, '--version']],
   codex: () => (CONFIG.codexEntry ? [process.execPath, [CONFIG.codexEntry, '--version']] : [CONFIG.codexCli, ['--version']]),
-  agy: () => [CONFIG.agyCli || 'C:\\Users\\HP\\AppData\\Local\\agy\\bin\\agy.exe', ['changelog']],
+  agy: () => [CONFIG.agyCli || DEFAULT_AGY_CLI, ['changelog']],
 };
 
 // Per-runner probe timeout. Native tools (powershell/node/git) answer --version

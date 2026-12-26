@@ -26,7 +26,7 @@ saves re-discovering the same constraints the hard way.
   and diagnosed 2026-07-15, see `execution/n8n-native-install-handoff.md`).
   This is a known, recurring pattern — not a new bug each time it happens.
 - **ngrok** provides the public webhook URL (static domain
-  `lint-recovery-daringly.ngrok-free.dev`), forwards to `localhost:5678`.
+  `<your-domain>.ngrok-free.dev`), forwards to `localhost:5678`.
   Verified stable/healthy throughout.
 - **Telegram auth**: single authorized user, checked by numeric Telegram
   `user_id` (`msg.from.id`), never username. Unauthorized messages are

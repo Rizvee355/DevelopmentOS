@@ -35,8 +35,7 @@
           "__rl": true,
           "value": "2EOhTup2Imyr7hp3",
           "mode": "list",
-          "cachedResultName": "missions",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "missions"
         },
         "matchType": "anyCondition",
         "filters": {},
@@ -73,8 +72,7 @@
           "__rl": true,
           "value": "2EOhTup2Imyr7hp3",
           "mode": "list",
-          "cachedResultName": "missions",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "missions"
         },
         "matchType": "anyCondition",
         "filters": {
@@ -192,8 +190,7 @@
           "__rl": true,
           "value": "2EOhTup2Imyr7hp3",
           "mode": "list",
-          "cachedResultName": "missions",
-          "cachedResultUrl": "/projects/5871NjOkq88dANw1/datatables/"
+          "cachedResultName": "missions"
         },
         "matchType": "anyCondition",
         "filters": {
@@ -425,26 +422,6 @@
   "triggerCount": 0,
   "sourceWorkflowId": null,
   "tags": [],
-  "shared": [
-    {
-      "updatedAt": "2026-07-15T05:52:14.968Z",
-      "createdAt": "2026-07-15T05:52:14.968Z",
-      "role": "workflow:owner",
-      "workflowId": "5tciQaZn57gBfGzT",
-      "projectId": "5871NjOkq88dANw1",
-      "project": {
-        "updatedAt": "2026-07-15T05:53:36.686Z",
-        "createdAt": "2026-07-15T05:50:12.060Z",
-        "id": "5871NjOkq88dANw1",
-        "name": "Riasad DevOS <riasad.claudepro@gmail.com>",
-        "type": "personal",
-        "icon": null,
-        "description": null,
-        "customTelemetryTags": [],
-        "creatorId": "d553cbf1-ba24-4b73-a18c-2c573814d596"
-      }
-    }
-  ],
   "versionMetadata": {
     "name": null,
     "description": null

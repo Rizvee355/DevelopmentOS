@@ -19,11 +19,13 @@ const http = require('http');
 const path = require('path');
 
 const HOST_AGENT_DIR = path.join(__dirname, 'execution', 'host-agent');
-const N8N_KEY = fs.readFileSync('D:\\n8n-native\\.n8n-api-key', 'utf8').trim();
-const QP_ID = '5tciQaZn57gBfGzT';
-const HEARTBEAT_WF_ID = 'K8dzifQAnRp1Eyls';
-const CONFIG = JSON.parse(fs.readFileSync(path.join(HOST_AGENT_DIR, 'config.json'), 'utf8'));
+const N8N_KEY = process.env.N8N_API_KEY
+  || (process.env.N8N_API_KEY_FILE ? fs.readFileSync(process.env.N8N_API_KEY_FILE, 'utf8').trim() : '');
+const QP_ID = process.env.DEVOS_QP_WORKFLOW_ID || '5tciQaZn57gBfGzT';
+const HEARTBEAT_WF_ID = process.env.DEVOS_HEARTBEAT_WORKFLOW_ID || 'K8dzifQAnRp1Eyls';
+const CONFIG = JSON.parse(fs.readFileSync(process.env.HOST_AGENT_CONFIG || path.join(HOST_AGENT_DIR, 'config.json'), 'utf8'));
 const HOST_TOKEN = CONFIG.token;
+const TELEGRAM_CHAT_ID = Number(process.env.DEVOS_TELEGRAM_USER_ID || 0);
 
 function n8nGet(p) {
   return new Promise((resolve, reject) => {
@@ -161,7 +163,7 @@ async function main() {
   await n8nDataTableInsert('2EOhTup2Imyr7hp3', {
     mission_id: e2eId, command: '/review', arguments: 'git:status', project: 'DevelopmentOS',
     priority: 'Low', status: 'Approved', created_at: new Date().toISOString(),
-    queued_at: new Date().toISOString(), chat_id: 1980231019, user: 'verify_reliability.js',
+    queued_at: new Date().toISOString(), chat_id: TELEGRAM_CHAT_ID, user: 'verify_reliability.js',
     retry_count: 0, routing_mode: 'manual',
   });
 
