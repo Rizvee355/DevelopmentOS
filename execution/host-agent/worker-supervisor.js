@@ -83,6 +83,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Stop an owned process tree: snapshot the tree, graceful taskkill /T (no /F), wait graceMs, then force only
 // the processes of the snapshot that are still alive with the SAME creation time. Returns a report.
 async function stopTree(rootPid, rootCreated, graceMs = 8000, reason = 'stop') {
+  if (process.platform !== 'win32') {
+    const forced = [];
+    try { process.kill(rootPid, 'SIGTERM'); } catch (e) { return { stopped: false, reason: e.code || e.message, rootPid }; }
+    const deadline = Date.now() + Math.min(graceMs, 3000);
+    while (Date.now() < deadline) {
+      await sleep(150);
+      try { process.kill(rootPid, 0); } catch (e) { break; }
+    }
+    try { process.kill(rootPid, 0); process.kill(rootPid, 'SIGKILL'); forced.push(rootPid); } catch (e) { /* exited cleanly */ }
+    log(`SUPERVISOR stopTree(posix) ${reason} root=${rootPid} forced=${forced.join(',') || 'none'}`);
+    return { stopped: true, graceful: forced.length === 0, tree: [rootPid], forced };
+  }
   const snap = await snapshot();
   const root = snap && snap.find((p) => p.pid === rootPid);
   if (snap && (!root || (rootCreated && !sameTime(root.created, rootCreated)))) {
